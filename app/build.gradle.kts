@@ -44,6 +44,21 @@ android {
         getByName("androidTest").assets.directories += "$projectDir/roomSchema"
     }
 
+    signingConfigs {
+        create("ci") {
+            val ciStore = file("ci-signing.p12")
+            if (ciStore.exists()) {
+                storeFile = ciStore
+                storeType = "PKCS12"
+                storePassword = "android"
+                keyAlias = "avnc-ci"
+                keyPassword = "android"
+            } else {
+                initWith(getByName("debug"))
+            }
+        }
+    }
+
     buildTypes {
 
         debug {
@@ -59,7 +74,7 @@ android {
 
         create("ci") {
             initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("ci")
             applicationIdSuffix = ".ci"
             versionNameSuffix = "-av1"
         }
