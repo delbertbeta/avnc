@@ -135,14 +135,44 @@ class SimpleProfileEditor : DialogFragment() {
         val binding = FragmentProfileEditorBinding.inflate(layoutInflater, null, false)
         binding.profile = profile
         binding.lifecycleOwner = this
+        binding.executePendingBindings()
         isCancelable = false
+
+        fun updatePrivacyVisibility() {
+            val showPrivacy = binding.privacyMode.isChecked
+            binding.privacyOptionsGroup.isVisible = showPrivacy
+            val isCustom = binding.privacyResPreset.selectedItemPosition == ServerProfile.PRIVACY_RES_CUSTOM
+            binding.privacyCustomSizeGroup.isVisible = showPrivacy && isCustom
+        }
+
+        if (profile.privacyCustomWidth > 0)
+            binding.privacyCustomWidth.setText(profile.privacyCustomWidth.toString())
+        if (profile.privacyCustomHeight > 0)
+            binding.privacyCustomHeight.setText(profile.privacyCustomHeight.toString())
+
+        binding.privacyMode.setOnCheckedChangeListener { _, isChecked ->
+            profile.fPrivacyMode = isChecked
+            updatePrivacyVisibility()
+        }
+        binding.privacyResPreset.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                profile.privacyResPreset = position
+                updatePrivacyVisibility()
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+        binding.root.post { updatePrivacyVisibility() }
 
         val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.AlertDialog_Dimmed)
                 .setTitle(getTitle(this))
                 .setView(binding.root)
                 .setPositiveButton(R.string.title_save) { _, _ -> /* See below */ }
                 .setNegativeButton(R.string.title_cancel) { _, _ -> dismiss() }
-                .setNeutralButton(R.string.title_advanced) { _, _ -> startAdvancedProfileEditor(requireActivity(), profile) }
+                .setNeutralButton(R.string.title_advanced) { _, _ ->
+                    profile.privacyCustomWidth = binding.privacyCustomWidth.text?.toString()?.toIntOrNull() ?: 0
+                    profile.privacyCustomHeight = binding.privacyCustomHeight.text?.toString()?.toIntOrNull() ?: 0
+                    startAdvancedProfileEditor(requireActivity(), profile)
+                }
                 .setBackgroundInsetTop(0)
                 .setBackgroundInsetBottom(0)
                 .create()
@@ -151,6 +181,8 @@ class SimpleProfileEditor : DialogFragment() {
         dialog.setOnShowListener {
             dialog.getButton(Dialog.BUTTON_POSITIVE).setOnClickListener {
                 if (validateNotEmpty(binding.host) and validateNotEmpty(binding.port)) {
+                    profile.privacyCustomWidth = binding.privacyCustomWidth.text?.toString()?.toIntOrNull() ?: 0
+                    profile.privacyCustomHeight = binding.privacyCustomHeight.text?.toString()?.toIntOrNull() ?: 0
                     homeViewModel.saveProfile(profile)
                     dismiss()
                 }

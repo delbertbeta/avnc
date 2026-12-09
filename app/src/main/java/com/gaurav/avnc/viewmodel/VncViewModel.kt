@@ -116,7 +116,24 @@ class VncViewModel(app: Application) : BaseViewModel(app) {
 
     var client: VncClient? = null
 
-    private val session = RemoteSession(RemoteSessionObserver())
+    private val session = RemoteSession(RemoteSessionObserver(), getDevicePhysicalScreenSize())
+
+    private fun getDevicePhysicalScreenSize(): Pair<Int, Int> {
+        val wm = app.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
+        val (w, h) = if (wm != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val b = wm.maximumWindowMetrics.bounds
+            b.width() to b.height()
+        } else if (wm != null) {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels to dm.heightPixels
+        } else {
+            val dm = app.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+        return maxOf(w, h) to minOf(w, h)
+    }
 
     /**
      * We have two places for connection state (both are synced):

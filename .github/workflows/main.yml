@@ -25,9 +25,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
-            ${{ env.ANDROID_HOME }}/cmake/3.22.1
-          key: android-ndk-28.2.13676358-cmake-3.22.1-${{ runner.os }}
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: android-ndk-28.2.13676358-cmake-3.22.1-${{ runner.os }}-v2
       - name: Cache vcpkg binary archives
         uses: actions/cache@v4
         with:

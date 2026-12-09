@@ -274,4 +274,12 @@
     <string name="title_audio_mode_client_only">This device only</string>
     <string name="title_audio_mode_both">Both devices</string>
     <string name="title_privacy_mode">Blank remote screen</string>
+    <string name="title_privacy_resolution">Virtual resolution</string>
+    <string name="title_privacy_scale">Virtual scale</string>
+    <string name="title_privacy_res_device_landscape">Device landscape</string>
+    <string name="title_privacy_res_device_portrait">Device portrait</string>
+    <string name="title_privacy_res_host_current">Host current</string>
+    <string name="title_privacy_res_custom">Custom</string>
+    <string name="hint_privacy_width">Width</string>
+    <string name="hint_privacy_height">Height</string>
 </resources>

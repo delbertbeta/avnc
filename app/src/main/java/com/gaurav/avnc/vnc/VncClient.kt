@@ -126,11 +126,12 @@ class VncClient(private val observer: Observer) {
      * @param securityType RFB security type to use.
      */
     fun configure(securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean,
-                  audioMode: Int = 0, privacyMode: Boolean = false) {
+                  audioMode: Int = 0, privacyMode: Boolean = false,
+                  privacyWidth: Int = 0, privacyHeight: Int = 0, privacyScalePct: Int = 100) {
         stateLock.read {
             if (!connected && !destroyed) {
                 nativeConfigure(nativePtr, securityType, useLocalCursor, imageQuality, useRawEncoding,
-                                audioMode, privacyMode)
+                                audioMode, privacyMode, privacyWidth, privacyHeight, privacyScalePct)
             }
         }
     }
@@ -347,7 +348,7 @@ class VncClient(private val observer: Observer) {
     }
 
     private external fun nativeClientCreate(): Long
-    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean)
+    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean, privacyWidth: Int, privacyHeight: Int, privacyScalePct: Int)
     private external fun nativeInit(clientPtr: Long, host: String, port: Int): Boolean
     private external fun nativeSetDest(clientPtr: Long, host: String, port: Int)
     private external fun nativeProcessServerMessage(clientPtr: Long): Boolean

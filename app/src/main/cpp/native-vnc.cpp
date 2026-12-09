@@ -327,7 +327,8 @@ JNIEXPORT void JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*thiz*/, jlong client_ptr,
                                                    jint securityType, jboolean use_local_cursor, jint image_quality,
                                                    jboolean use_raw_encoding, jint audio_mode,
-                                                   jboolean privacy_mode) {
+                                                   jboolean privacy_mode, jint privacy_width,
+                                                   jint privacy_height, jint privacy_scale_pct) {
     auto client = (rfbClient *) client_ptr;
 
     // 0 means all auth types
@@ -347,6 +348,9 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
         ex->useRawEncoding = (use_raw_encoding == JNI_TRUE);
         ex->audioMode = audio_mode;
         ex->privacyMode = (privacy_mode == JNI_TRUE);
+        ex->privacyWidth = (privacy_width > 0 && privacy_width <= 65535) ? (uint16_t) privacy_width : 0;
+        ex->privacyHeight = (privacy_height > 0 && privacy_height <= 65535) ? (uint16_t) privacy_height : 0;
+        ex->privacyScalePct = (privacy_scale_pct >= 50 && privacy_scale_pct <= 300) ? (uint16_t) privacy_scale_pct : 100;
     }
     if (use_raw_encoding)
         client->appData.encodingsString = "raw";

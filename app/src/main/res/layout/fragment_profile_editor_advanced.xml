@@ -237,11 +237,99 @@
                     <CheckBox
                         android:id="@+id/privacy_mode"
                         style="@style/FormField.CheckBox"
-                        android:checked="@={viewModel.profile.fPrivacyMode}"
+                        android:checked="@={viewModel.privacyMode}"
                         android:text="@string/title_privacy_mode"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintTop_toBottomOf="@id/resize_remote_desktop" />
+
+                    <!--Privacy virtual display options-->
+                    <androidx.constraintlayout.widget.ConstraintLayout
+                        android:id="@+id/privacy_options_group"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:animateLayoutChanges="true"
+                        app:isVisible="@{viewModel.privacyMode}"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/privacy_mode">
+
+                        <TextView
+                            android:id="@+id/privacy_res_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="48dp"
+                            android:labelFor="@id/privacy_res_preset"
+                            android:text="@string/title_privacy_resolution"
+                            app:layout_constraintBottom_toBottomOf="@id/privacy_res_preset"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="@id/privacy_res_preset" />
+
+                        <com.gaurav.avnc.util.SpinnerEx
+                            android:id="@+id/privacy_res_preset"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/margin_large"
+                            android:minHeight="@dimen/action_btn_size"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toEndOf="@id/privacy_res_label"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:value="@={viewModel.privacyResPreset}"
+                            app:valueLabels="@{ @stringArray/profile_editor_privacy_res_labels }"
+                            app:values="@{ @stringArray/profile_editor_privacy_res_values }"
+                            tools:entries="@array/dummy_array" />
+
+                        <EditText
+                            android:id="@+id/privacy_custom_width"
+                            style="@style/FormField.EditText"
+                            android:layout_marginStart="48dp"
+                            android:hint="@string/hint_privacy_width"
+                            android:importantForAutofill="no"
+                            android:inputType="number"
+                            android:text="@={viewModel.privacyCustomWidth}"
+                            app:isVisible="@{viewModel.privacyResPreset == 7}"
+                            app:layout_constraintEnd_toStartOf="@id/privacy_custom_height"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toBottomOf="@id/privacy_res_preset" />
+
+                        <EditText
+                            android:id="@+id/privacy_custom_height"
+                            style="@style/FormField.EditText"
+                            android:layout_marginStart="@dimen/margin_small"
+                            android:hint="@string/hint_privacy_height"
+                            android:importantForAutofill="no"
+                            android:inputType="number"
+                            android:text="@={viewModel.privacyCustomHeight}"
+                            app:isVisible="@{viewModel.privacyResPreset == 7}"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toEndOf="@id/privacy_custom_width"
+                            app:layout_constraintTop_toBottomOf="@id/privacy_res_preset" />
+
+                        <TextView
+                            android:id="@+id/privacy_scale_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="48dp"
+                            android:labelFor="@id/privacy_scale"
+                            android:text="@string/title_privacy_scale"
+                            app:layout_constraintBottom_toBottomOf="@id/privacy_scale"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="@id/privacy_scale" />
+
+                        <com.gaurav.avnc.util.SpinnerEx
+                            android:id="@+id/privacy_scale"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/margin_large"
+                            android:minHeight="@dimen/action_btn_size"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toEndOf="@id/privacy_scale_label"
+                            app:layout_constraintTop_toBottomOf="@id/privacy_custom_width"
+                            app:value="@={viewModel.profile.privacyScaleIndex}"
+                            app:valueLabels="@{ @stringArray/profile_editor_privacy_scale_labels }"
+                            app:values="@{ @stringArray/profile_editor_privacy_scale_values }"
+                            tools:entries="@array/dummy_array" />
+                    </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <!--Audio forwarding mode-->
                     <TextView
@@ -263,7 +351,7 @@
                         android:minHeight="@dimen/action_btn_size"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintStart_toEndOf="@id/audio_mode_label"
-                        app:layout_constraintTop_toBottomOf="@id/privacy_mode"
+                        app:layout_constraintTop_toBottomOf="@id/privacy_options_group"
                         app:value="@={viewModel.profile.audioMode}"
                         app:valueLabels="@{ @stringArray/profile_editor_audio_mode_labels }"
                         app:values="@{ @stringArray/profile_editor_audio_mode_values }"

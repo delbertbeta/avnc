@@ -241,4 +241,12 @@
     <string name="title_audio_mode_client_only">仅本机播放</string>
     <string name="title_audio_mode_both">双端播放</string>
     <string name="title_privacy_mode">受控端黑屏</string>
+    <string name="title_privacy_resolution">虚拟屏分辨率</string>
+    <string name="title_privacy_scale">虚拟屏缩放</string>
+    <string name="title_privacy_res_device_landscape">设备本机横屏</string>
+    <string name="title_privacy_res_device_portrait">设备本机竖屏</string>
+    <string name="title_privacy_res_host_current">受控端当前分辨率</string>
+    <string name="title_privacy_res_custom">自定义</string>
+    <string name="hint_privacy_width">宽度</string>
+    <string name="hint_privacy_height">高度</string>
 </resources>

@@ -25,7 +25,10 @@ import kotlin.concurrent.thread
  * It can be stopped by calling [stop]. It will be automatically stopped when
  * remote server closes the connection  or an error occurs.
  */
-class RemoteSession(private val observer: Observer) {
+class RemoteSession(
+        private val observer: Observer,
+        private val deviceScreenLongShort: Pair<Int, Int> = 1920 to 1080
+) {
 
     interface Observer : VncClient.Observer, SshClient.Observer {
         fun onConnecting()
@@ -143,10 +146,38 @@ class RemoteSession(private val observer: Observer) {
 
     /*********************************************************************************/
 
+    private fun resolvePrivacyGeometry(profile: ServerProfile): Triple<Int, Int, Int> {
+        if (!profile.fPrivacyMode)
+            return Triple(0, 0, 100)
+
+        val (longSide, shortSide) = deviceScreenLongShort
+        val (rawW, rawH) = when (profile.privacyResPreset) {
+            ServerProfile.PRIVACY_RES_DEVICE_LANDSCAPE -> longSide to shortSide
+            ServerProfile.PRIVACY_RES_DEVICE_PORTRAIT -> shortSide to longSide
+            ServerProfile.PRIVACY_RES_1080P_LANDSCAPE -> 1920 to 1080
+            ServerProfile.PRIVACY_RES_1080P_PORTRAIT -> 1080 to 1920
+            ServerProfile.PRIVACY_RES_1440P_LANDSCAPE -> 2560 to 1440
+            ServerProfile.PRIVACY_RES_1440P_PORTRAIT -> 1440 to 2560
+            ServerProfile.PRIVACY_RES_HOST_CURRENT -> 0 to 0
+            ServerProfile.PRIVACY_RES_CUSTOM -> {
+                val cw = profile.privacyCustomWidth
+                val ch = profile.privacyCustomHeight
+                if (cw in 640..7680 && ch in 480..4320) cw to ch else 1920 to 1080
+            }
+            else -> longSide to shortSide
+        }
+        val w = if (rawW > 0) (rawW and 1.inv()) else 0
+        val h = if (rawH > 0) (rawH and 1.inv()) else 0
+        val scalePct = profile.getPrivacyScalePercent()
+        return Triple(w, h, scalePct)
+    }
+
     private fun configureClient(vncClient: VncClient, profile: ServerProfile) {
+        val (privW, privH, privScale) = resolvePrivacyGeometry(profile)
         vncClient.configure(profile.securityType, true  /* Hardcoded to true */,
                             profile.imageQuality, profile.useRawEncoding,
-                            profile.audioMode, profile.fPrivacyMode)
+                            profile.audioMode, profile.fPrivacyMode,
+                            privW, privH, privScale)
 
         if (profile.useRepeater)
             vncClient.setupRepeater(profile.idOnRepeater)

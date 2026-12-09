@@ -233,6 +233,48 @@
         <item>2</item>
     </string-array>
 
+    <!--Values for privacy virtual screen resolution-->
+    <string-array name="profile_editor_privacy_res_labels">
+        <item>@string/title_privacy_res_device_landscape</item>
+        <item>@string/title_privacy_res_device_portrait</item>
+        <item>1920 × 1080</item>
+        <item>1080 × 1920</item>
+        <item>2560 × 1440</item>
+        <item>1440 × 2560</item>
+        <item>@string/title_privacy_res_host_current</item>
+        <item>@string/title_privacy_res_custom</item>
+    </string-array>
+    <string-array name="profile_editor_privacy_res_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
+    </string-array>
+
+    <!--Values for privacy virtual screen scale-->
+    <string-array name="profile_editor_privacy_scale_labels">
+        <item>100%</item>
+        <item>125%</item>
+        <item>150%</item>
+        <item>175%</item>
+        <item>200%</item>
+        <item>225%</item>
+        <item>250%</item>
+    </string-array>
+    <string-array name="profile_editor_privacy_scale_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+    </string-array>
+
     <!--Dummy string array used for testing-->
     <string-array name="dummy_array">
         <item>Item 1</item>

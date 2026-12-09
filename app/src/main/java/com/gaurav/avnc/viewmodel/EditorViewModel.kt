@@ -39,6 +39,10 @@ class EditorViewModel(app: Application, state: SavedStateHandle, initialProfile:
     val sshUsePassword = state.getLiveData("sshUsePassword", profile.sshAuthType == ServerProfile.SSH_AUTH_PASSWORD)
     val sshUsePrivateKey = state.getLiveData("sshUsePrivateKey", profile.sshAuthType == ServerProfile.SSH_AUTH_KEY)
     val hasSshPrivateKey = state.getLiveData("hasSshPrivateKey", profile.sshPrivateKey.isNotBlank())
+    val privacyMode = state.getLiveData("privacyMode", profile.fPrivacyMode)
+    val privacyResPreset = state.getLiveData("privacyResPreset", profile.privacyResPreset)
+    val privacyCustomWidth = state.getLiveData("privacyCustomWidth", if (profile.privacyCustomWidth > 0) profile.privacyCustomWidth.toString() else "")
+    val privacyCustomHeight = state.getLiveData("privacyCustomHeight", if (profile.privacyCustomHeight > 0) profile.privacyCustomHeight.toString() else "")
 
 
     fun prepareProfileForSave(): ServerProfile {
@@ -48,6 +52,10 @@ class EditorViewModel(app: Application, state: SavedStateHandle, initialProfile:
         profile.enableWol = enableWol.value == true
         profile.channelType = if (useSshTunnel.value == true) ServerProfile.CHANNEL_SSH_TUNNEL else ServerProfile.CHANNEL_TCP
         profile.sshAuthType = if (sshUsePassword.value == true) ServerProfile.SSH_AUTH_PASSWORD else ServerProfile.SSH_AUTH_KEY
+        profile.fPrivacyMode = privacyMode.value == true
+        profile.privacyResPreset = privacyResPreset.value ?: ServerProfile.PRIVACY_RES_DEVICE_LANDSCAPE
+        profile.privacyCustomWidth = privacyCustomWidth.value?.toIntOrNull() ?: 0
+        profile.privacyCustomHeight = privacyCustomHeight.value?.toIntOrNull() ?: 0
         return profile
     }
 }

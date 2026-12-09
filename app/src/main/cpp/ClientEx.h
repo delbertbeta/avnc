@@ -46,6 +46,9 @@ struct ClientEx {
     // audioMode: 0 = off, 1 = client_only (mute host), 2 = both
     int audioMode;
     bool privacyMode;
+    uint16_t privacyWidth;
+    uint16_t privacyHeight;
+    uint16_t privacyScalePct;
 
     // Protects modification to framebuffer & cursor
     MUTEX(mutex);
@@ -88,6 +91,9 @@ ClientEx *assignClientExtension(rfbClient *client) {
         ex->useRawEncoding = false;
         ex->audioMode = 0;
         ex->privacyMode = false;
+        ex->privacyWidth = 0;
+        ex->privacyHeight = 0;
+        ex->privacyScalePct = 100;
         setClientExtension(client, ex);
     }
     return ex;

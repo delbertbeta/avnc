@@ -209,6 +209,18 @@ data class ServerProfile(
         const val AUDIO_MODE_CLIENT_ONLY = 1
         const val AUDIO_MODE_BOTH = 2
 
+        // Privacy virtual screen resolution presets (3 bits: 0..7)
+        const val PRIVACY_RES_DEVICE_LANDSCAPE = 0
+        const val PRIVACY_RES_DEVICE_PORTRAIT = 1
+        const val PRIVACY_RES_1080P_LANDSCAPE = 2
+        const val PRIVACY_RES_1080P_PORTRAIT = 3
+        const val PRIVACY_RES_1440P_LANDSCAPE = 4
+        const val PRIVACY_RES_1440P_PORTRAIT = 5
+        const val PRIVACY_RES_HOST_CURRENT = 6
+        const val PRIVACY_RES_CUSTOM = 7
+
+        val PRIVACY_SCALE_VALUES = intArrayOf(100, 125, 150, 175, 200, 225, 250)
+
         // Flag masks
         // private const val FLAG_LEGACY_KEYSYM = 0x01L
         private const val FLAG_BUTTON_UP_DELAY = 0x02L
@@ -217,6 +229,15 @@ data class ServerProfile(
         private const val FLAG_AUDIO_BIT0 = 0x10L
         const val FLAG_PRIVACY_MODE = 0x20L
         private const val FLAG_AUDIO_BIT1 = 0x40L
+
+        // Bitfield layout in upper bits of [flags] (no DB schema migration required)
+        private const val PRIVACY_RES_SHIFT = 8
+        private const val PRIVACY_RES_MASK = 0x7L
+        private const val PRIVACY_SCALE_SHIFT = 12
+        private const val PRIVACY_SCALE_MASK = 0xFL
+        private const val PRIVACY_WIDTH_SHIFT = 16
+        private const val PRIVACY_HEIGHT_SHIFT = 30
+        private const val PRIVACY_DIM_MASK = 0x3FFFL
     }
 
     /**
@@ -271,6 +292,40 @@ data class ServerProfile(
      */
     @IgnoredOnParcel
     var fPrivacyMode by Flag(FLAG_PRIVACY_MODE)
+
+    @IgnoredOnParcel
+    var privacyResPreset: Int
+        get() = ((flags ushr PRIVACY_RES_SHIFT) and PRIVACY_RES_MASK).toInt()
+        set(value) {
+            val clamped = value.coerceIn(0, 7).toLong()
+            flags = (flags and (PRIVACY_RES_MASK shl PRIVACY_RES_SHIFT).inv()) or (clamped shl PRIVACY_RES_SHIFT)
+        }
+
+    @IgnoredOnParcel
+    var privacyScaleIndex: Int
+        get() = ((flags ushr PRIVACY_SCALE_SHIFT) and PRIVACY_SCALE_MASK).toInt().coerceIn(0, PRIVACY_SCALE_VALUES.lastIndex)
+        set(value) {
+            val clamped = value.coerceIn(0, PRIVACY_SCALE_VALUES.lastIndex).toLong()
+            flags = (flags and (PRIVACY_SCALE_MASK shl PRIVACY_SCALE_SHIFT).inv()) or (clamped shl PRIVACY_SCALE_SHIFT)
+        }
+
+    @IgnoredOnParcel
+    var privacyCustomWidth: Int
+        get() = ((flags ushr PRIVACY_WIDTH_SHIFT) and PRIVACY_DIM_MASK).toInt()
+        set(value) {
+            val clamped = value.coerceIn(0, 16383).toLong()
+            flags = (flags and (PRIVACY_DIM_MASK shl PRIVACY_WIDTH_SHIFT).inv()) or (clamped shl PRIVACY_WIDTH_SHIFT)
+        }
+
+    @IgnoredOnParcel
+    var privacyCustomHeight: Int
+        get() = ((flags ushr PRIVACY_HEIGHT_SHIFT) and PRIVACY_DIM_MASK).toInt()
+        set(value) {
+            val clamped = value.coerceIn(0, 16383).toLong()
+            flags = (flags and (PRIVACY_DIM_MASK shl PRIVACY_HEIGHT_SHIFT).inv()) or (clamped shl PRIVACY_HEIGHT_SHIFT)
+        }
+
+    fun getPrivacyScalePercent(): Int = PRIVACY_SCALE_VALUES[privacyScaleIndex]
 
     /**
      * Checks if this profile is persisted in database.

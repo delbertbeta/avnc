@@ -778,15 +778,27 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
         addEnc(RFB_ENCODING_OPEN_OPUS);
     }
     if (wantPrivacy) {
+        if (ex->privacyWidth > 0) {
+            addEnc((int32_t) (0x81010000u | (uint32_t) ex->privacyWidth));
+        }
+        if (ex->privacyHeight > 0) {
+            addEnc((int32_t) (0x81020000u | (uint32_t) ex->privacyHeight));
+        }
+        if (ex->privacyScalePct >= 50 && ex->privacyScalePct <= 300) {
+            addEnc((int32_t) (0x81030000u | (uint32_t) ex->privacyScalePct));
+        }
         addEnc(RFB_ENCODING_WAYVNC_PRIVACY);
     }
 
     size_t msgLen = sz_rfbSetEncodingsMsg + (size_t) n * 4;
     se->nEncodings = rfbClientSwap16IfLE(n);
 
-    log_info("OpenVideo: Sending SetEncodings (%s, audioMode=%d, privacy=%d, %u encodings)",
+    log_info("OpenVideo: Sending SetEncodings (%s, audioMode=%d, privacy=%d [%ux%u@%u%%], %u encodings)",
              useRaw ? "Raw" : (wantAv1 ? "Open AV1 (51) -> Open H.264 (50)" : "Open H.264 (50)"),
-             audioMode, wantPrivacy ? 1 : 0, n);
+             audioMode, wantPrivacy ? 1 : 0,
+             (unsigned) (ex ? ex->privacyWidth : 0),
+             (unsigned) (ex ? ex->privacyHeight : 0),
+             (unsigned) (ex ? ex->privacyScalePct : 100), n);
     return WriteToRFBServer(client, buf.bytes, (unsigned int) msgLen);
 }
 
