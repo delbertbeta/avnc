@@ -24,6 +24,7 @@ import com.gaurav.avnc.session.RemoteSession
 import com.gaurav.avnc.ui.vnc.FrameScroller
 import com.gaurav.avnc.ui.vnc.FrameState
 import com.gaurav.avnc.ui.vnc.FrameView
+import com.gaurav.avnc.util.LiveEvent
 import com.gaurav.avnc.util.LiveRequest
 import com.gaurav.avnc.util.Tones
 import com.gaurav.avnc.util.debugCheck
@@ -159,6 +160,11 @@ class VncViewModel(app: Application) : BaseViewModel(app) {
      * It will trigger the Login dialog.
      */
     val loginInfoRequest = LiveRequest<LoginInfo.Type, LoginInfo>()
+
+    /**
+     * Fired when remote Linux text-input focus changes (true = show keyboard, false = hide).
+     */
+    val imeFocusEvent = LiveEvent<Boolean>()
 
     /**
      * List of saved profiles.
@@ -556,6 +562,10 @@ class VncViewModel(app: Application) : BaseViewModel(app) {
             if (pref.ui.bell) {
                 Tones.notify(ToneGenerator.TONE_PROP_BEEP)
             }
+        }
+
+        override fun onImeFocusChanged(focused: Boolean) {
+            imeFocusEvent.fireAsync(focused)
         }
 
 

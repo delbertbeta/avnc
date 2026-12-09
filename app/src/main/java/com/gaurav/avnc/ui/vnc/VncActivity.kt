@@ -106,6 +106,9 @@ class VncActivity : AppCompatActivity() {
         //Observers
         binding.reconnectBtn.setOnClickListener { reconnect() }
         viewModel.loginInfoRequest.observe(this) { showLoginDialog() }
+        viewModel.imeFocusEvent.observe(this) { focused ->
+            if (focused) showKeyboard() else com.gaurav.avnc.util.hideKeyboard(currentFocus ?: binding.inputView)
+        }
         viewModel.confirmationRequest.observe(this) { showConfirmationDialog() }
         viewModel.state.observe(this) { onClientStateChanged(it) }
         viewModel.profileLive.observe(this) { onProfileUpdated() }

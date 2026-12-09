@@ -229,6 +229,7 @@ data class ServerProfile(
         private const val FLAG_AUDIO_BIT0 = 0x10L
         const val FLAG_PRIVACY_MODE = 0x20L
         private const val FLAG_AUDIO_BIT1 = 0x40L
+        private const val FLAG_DISABLE_AUTO_IME = 0x80L
 
         // Bitfield layout in upper bits of [flags] (no DB schema migration required)
         private const val PRIVACY_RES_SHIFT = 8
@@ -326,6 +327,17 @@ data class ServerProfile(
         }
 
     fun getPrivacyScalePercent(): Int = PRIVACY_SCALE_VALUES[privacyScaleIndex]
+
+    /**
+     * Automatically show/hide Android soft keyboard when remote Linux text input focus changes.
+     * Enabled by default (0 bit = enabled).
+     */
+    @IgnoredOnParcel
+    var fAutoIme: Boolean
+        get() = (flags and FLAG_DISABLE_AUTO_IME) == 0L
+        set(value) {
+            flags = if (value) flags and FLAG_DISABLE_AUTO_IME.inv() else flags or FLAG_DISABLE_AUTO_IME
+        }
 
     /**
      * Checks if this profile is persisted in database.

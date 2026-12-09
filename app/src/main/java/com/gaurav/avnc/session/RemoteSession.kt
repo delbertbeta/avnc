@@ -180,7 +180,7 @@ class RemoteSession(
         vncClient.configure(profile.securityType, true  /* Hardcoded to true */,
                             profile.imageQuality, profile.useRawEncoding,
                             profile.audioMode, profile.fPrivacyMode,
-                            privW, privH, privScale, enableTouch)
+                            privW, privH, privScale, enableTouch, profile.fAutoIme)
 
         if (profile.useRepeater)
             vncClient.setupRepeater(profile.idOnRepeater)

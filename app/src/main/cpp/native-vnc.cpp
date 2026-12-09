@@ -23,6 +23,7 @@ struct JniContext {
     JavaVM *vm;                     //JVM Instance
     jclass managedCls;              //Managed `VncClient` class
     jmethodID cbFramebufferUpdated; //Cached reference to managed callback
+    jmethodID cbImeFocusChanged;    //Cached reference to auto-IME callback
 
     [[nodiscard]]
     JNIEnv *getEnvUnchecked() const {
@@ -76,6 +77,7 @@ Java_com_gaurav_avnc_vnc_VncClient_initLibrary(JNIEnv *env, jclass clazz) {
 
     context.managedCls = (jclass) env->NewGlobalRef(clazz);
     context.cbFramebufferUpdated = env->GetMethodID(context.managedCls, "cbFinishedFrameBufferUpdate", "()V");
+    context.cbImeFocusChanged = env->GetMethodID(context.managedCls, "cbImeFocusChanged", "(Z)V");
     //TODO: Cache more method IDs so we don't have to repeatedly search them
 
     rfbClientLog = &log_info;
@@ -153,6 +155,14 @@ static rfbBool onVerifyServerCertificate(rfbClient *client, const unsigned char 
     auto result = env->CallBooleanMethod(obj, mid, bytes);
     env->DeleteLocalRef(bytes);
     return result ? TRUE : FALSE;
+}
+
+static void avncOnImeFocusChanged(rfbClient *client, bool focused) {
+    if (!client || !context.cbImeFocusChanged) return;
+    auto obj = getManagedClient(client);
+    auto env = context.getEnvUnchecked();
+    if (!obj || !env) return;
+    env->CallVoidMethod(obj, context.cbImeFocusChanged, focused ? JNI_TRUE : JNI_FALSE);
 }
 
 static void onBell(rfbClient *client) {
@@ -329,7 +339,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
                                                    jboolean use_raw_encoding, jint audio_mode,
                                                    jboolean privacy_mode, jint privacy_width,
                                                    jint privacy_height, jint privacy_scale_pct,
-                                                   jboolean enable_touch) {
+                                                   jboolean enable_touch, jboolean enable_auto_ime) {
     auto client = (rfbClient *) client_ptr;
 
     // 0 means all auth types
@@ -354,6 +364,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
         ex->privacyScalePct = (privacy_scale_pct >= 50 && privacy_scale_pct <= 300) ? (uint16_t) privacy_scale_pct : 100;
         ex->enableTouch = (enable_touch == JNI_TRUE);
         ex->touchNegotiated = false;
+        ex->enableAutoIme = (enable_auto_ime == JNI_TRUE);
     }
     if (use_raw_encoding)
         client->appData.encodingsString = "raw";
@@ -390,7 +401,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeInit(JNIEnv *env, jobject /*thiz*/, jlo
 
     if (rfbClientConnect(client) && rfbClientInitialise(client)) {
         auto ex = getClientExtension(client);
-        if (!ex || !ex->useRawEncoding || ex->audioMode != 0 || ex->privacyMode || ex->enableTouch) {
+        if (!ex || !ex->useRawEncoding || ex->audioMode != 0 || ex->privacyMode || ex->enableTouch || ex->enableAutoIme) {
             sendOpenH264PreferredEncodings(client);
         }
         return JNI_TRUE;

@@ -28,11 +28,14 @@
 #define RFB_ENCODING_WAYVNC_PRIVACY       (-352)
 #define RFB_ENCODING_OPEN_OPUS_MUTE_HOST  (-353)
 #define RFB_ENCODING_OPEN_TOUCH           (-354)
+#define RFB_ENCODING_OPEN_AUTO_IME        (-355)
 #define RFB_SERVER_MSG_OPEN_OPUS          180
 #define RFB_CLIENT_MSG_OPEN_TOUCH         181
 #define OPEN_OPUS_MAX_PACKET_BYTES        4096
 #define OPEN_H264_MAX_CONTEXTS            64
 #define OPEN_H264_MAX_PAYLOAD_BYTES       (32 * 1024 * 1024)
+
+static void avncOnImeFocusChanged(rfbClient *client, bool focused);
 
 #include "AudioExtension.h"
 
@@ -795,17 +798,21 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     if (wantTouch) {
         addEnc(RFB_ENCODING_OPEN_TOUCH);
     }
+    bool wantAutoIme = (ex && ex->enableAutoIme);
+    if (wantAutoIme) {
+        addEnc(RFB_ENCODING_OPEN_AUTO_IME);
+    }
 
     size_t msgLen = sz_rfbSetEncodingsMsg + (size_t) n * 4;
     se->nEncodings = rfbClientSwap16IfLE(n);
 
-    log_info("OpenVideo: Sending SetEncodings (%s, audioMode=%d, privacy=%d [%ux%u@%u%%], touch=%d, %u encodings)",
+    log_info("OpenVideo: Sending SetEncodings (%s, audioMode=%d, privacy=%d [%ux%u@%u%%], touch=%d, autoIme=%d, %u encodings)",
              useRaw ? "Raw" : (wantAv1 ? "Open AV1 (51) -> Open H.264 (50)" : "Open H.264 (50)"),
              audioMode, wantPrivacy ? 1 : 0,
              (unsigned) (ex ? ex->privacyWidth : 0),
              (unsigned) (ex ? ex->privacyHeight : 0),
              (unsigned) (ex ? ex->privacyScalePct : 100),
-             wantTouch ? 1 : 0, n);
+             wantTouch ? 1 : 0, wantAutoIme ? 1 : 0, n);
     return WriteToRFBServer(client, buf.bytes, (unsigned int) msgLen);
 }
 
@@ -833,6 +840,10 @@ static rfbBool handleOpenAudioMessage(rfbClient *client, rfbServerToClientMsg *m
                 ex->touchNegotiated = true;
                 log_info("OpenTouch: Server confirmed native 10-point multi-touch support");
             }
+        } else if (flags == 0x04) {
+            avncOnImeFocusChanged(client, true);
+        } else if (flags == 0x05) {
+            avncOnImeFocusChanged(client, false);
         }
         return TRUE;
     }

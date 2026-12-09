@@ -52,6 +52,7 @@ class VncClient(private val observer: Observer) {
         fun onFramebufferSizeChanged(width: Int, height: Int)
         fun onPointerMoved(x: Int, y: Int)
         fun onBell()
+        fun onImeFocusChanged(focused: Boolean) {}
     }
 
     /**
@@ -128,12 +129,12 @@ class VncClient(private val observer: Observer) {
     fun configure(securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean,
                   audioMode: Int = 0, privacyMode: Boolean = false,
                   privacyWidth: Int = 0, privacyHeight: Int = 0, privacyScalePct: Int = 100,
-                  enableTouch: Boolean = false) {
+                  enableTouch: Boolean = false, enableAutoIme: Boolean = true) {
         stateLock.read {
             if (!connected && !destroyed) {
                 nativeConfigure(nativePtr, securityType, useLocalCursor, imageQuality, useRawEncoding,
                                 audioMode, privacyMode, privacyWidth, privacyHeight, privacyScalePct,
-                                enableTouch)
+                                enableTouch, enableAutoIme)
             }
         }
     }
@@ -364,7 +365,7 @@ class VncClient(private val observer: Observer) {
     }
 
     private external fun nativeClientCreate(): Long
-    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean, privacyWidth: Int, privacyHeight: Int, privacyScalePct: Int, enableTouch: Boolean)
+    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean, privacyWidth: Int, privacyHeight: Int, privacyScalePct: Int, enableTouch: Boolean, enableAutoIme: Boolean)
     private external fun nativeSetNativeTouchEnabled(clientPtr: Long, enabled: Boolean): Boolean
     private external fun nativeIsNativeTouchSupported(clientPtr: Long): Boolean
     private external fun nativeSendTouchBatch(clientPtr: Long, bytes: ByteArray): Boolean
@@ -421,6 +422,9 @@ class VncClient(private val observer: Observer) {
 
     @Keep
     private fun cbBell() = observer.onBell()
+
+    @Keep
+    private fun cbImeFocusChanged(focused: Boolean) = observer.onImeFocusChanged(focused)
 
     @Keep
     private fun cbHandleCursorPos(x: Int, y: Int) {

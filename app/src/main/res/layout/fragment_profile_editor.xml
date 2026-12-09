@@ -242,6 +242,13 @@
                         tools:entries="@array/dummy_array" />
                 </LinearLayout>
             </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/auto_ime"
+                style="@style/FormField.CheckBox"
+                android:layout_width="match_parent"
+                android:checked="@={profile.fAutoIme}"
+                android:text="@string/title_auto_ime" />
         </LinearLayout>
     </ScrollView>
 </layout>
