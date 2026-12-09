@@ -12,6 +12,7 @@ import android.graphics.PointF
 import android.util.Log
 import com.gaurav.avnc.vnc.PointerButton
 import com.gaurav.avnc.vnc.VncClient
+import com.gaurav.avnc.vnc.XKeySym
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -94,6 +95,22 @@ class Messenger(private val client: VncClient) {
 
     fun sendClipboardText(text: String) {
         execute { client.sendCutText(text) }
+    }
+
+    /**
+     * Workaround for Wayland VNC servers (e.g. wayvnc) whose virtual keyboard
+     * cannot type non-ASCII/CJK Unicode KeySyms: sync UTF-8 text via clipboard
+     * and paste with Ctrl+V.
+     */
+    fun sendUnicodeTextViaClipboard(text: String) {
+        execute {
+            client.sendCutText(text)
+            runCatching { Thread.sleep(40) }
+            client.sendKeyEvent(XKeySym.XK_Control_L, 0, true)
+            client.sendKeyEvent(XKeySym.XK_v, 0, true)
+            client.sendKeyEvent(XKeySym.XK_v, 0, false)
+            client.sendKeyEvent(XKeySym.XK_Control_L, 0, false)
+        }
     }
 
     fun setDesktopSize(width: Int, height: Int) {

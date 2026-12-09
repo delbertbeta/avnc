@@ -12,6 +12,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 #include <rfb/rfbclient.h>
@@ -47,6 +50,7 @@ struct H264Context {
     int32_t cropRight;
     int32_t cropBottom;
     bool hasCrop;
+    bool hasDecodedFrame;
 
     int64_t ptsUs;
 };
@@ -216,6 +220,8 @@ static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, ui
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, height);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, AVNC_COLOR_YUV420_FLEXIBLE);
     AMediaFormat_setInt32(fmt, "low-latency", 1);
+    AMediaFormat_setInt32(fmt, "priority", 0);
+    AMediaFormat_setInt32(fmt, "operating-rate", 120);
 
     const uint8_t *sps = nullptr, *pps = nullptr;
     size_t spsLen = 0, ppsLen = 0;
@@ -362,6 +368,17 @@ static void h264BlitYuvToBgra(rfbClient *client, H264Context *ctx,
         if (dstY0 + copyH > ex->fbRealHeight) copyH = ex->fbRealHeight - dstY0;
 
         if (copyW > 0 && copyH > 0) {
+#if defined(__aarch64__)
+            const int16x8_t vYBias = vdupq_n_s16(16);
+            const int16x8_t vUVBias = vdupq_n_s16(128);
+            const int16x8_t vYCoef = vdupq_n_s16(75);
+            const int16x8_t vRCoef = vdupq_n_s16(115);
+            const int16x8_t vGUCoef = vdupq_n_s16(14);
+            const int16x8_t vGVCoef = vdupq_n_s16(34);
+            const int16x8_t vBCoef = vdupq_n_s16(135);
+            const uint8x16_t vAlpha = vdupq_n_u8(255);
+            const bool neonAlignedX = ((srcX0 & 1) == 0);
+#endif
             for (int32_t row = 0; row < copyH; ++row) {
                 int32_t sy = srcY0 + row;
                 const uint8_t *yRow = yPlane + (size_t) sy * (size_t) stride + srcX0;
@@ -369,35 +386,98 @@ static void h264BlitYuvToBgra(rfbClient *client, H264Context *ctx,
                                   (((size_t) (dstY0 + row) * (size_t) ex->fbRealWidth) + (size_t) dstX0) * 4;
 
                 int32_t uvRowIdx = sy >> 1;
+                int32_t col = 0;
                 if (isPlanar) {
                     const uint8_t *uRow = uPlane + (size_t) uvRowIdx * (size_t) uvStride;
                     const uint8_t *vRow = vPlane + (size_t) uvRowIdx * (size_t) uvStride;
-                    for (int32_t col = 0; col < copyW; ++col) {
+#if defined(__aarch64__)
+                    if (neonAlignedX) {
+                        for (; col + 16 <= copyW; col += 16) {
+                            int32_t uvCol = (srcX0 + col) >> 1;
+                            uint8x16_t y16 = vld1q_u8(yRow + col);
+                            uint8x8_t u8 = vld1_u8(uRow + uvCol);
+                            uint8x8_t v8 = vld1_u8(vRow + uvCol);
+                            uint8x8x2_t uDup = vzip_u8(u8, u8);
+                            uint8x8x2_t vDup = vzip_u8(v8, v8);
+
+                            int16x8_t yLo = vmulq_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(y16))), vYBias), vYCoef);
+                            int16x8_t yHi = vmulq_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(y16))), vYBias), vYCoef);
+                            int16x8_t dLo = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(uDup.val[0])), vUVBias);
+                            int16x8_t dHi = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(uDup.val[1])), vUVBias);
+                            int16x8_t eLo = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vDup.val[0])), vUVBias);
+                            int16x8_t eHi = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vDup.val[1])), vUVBias);
+
+                            uint8x8_t bLo = vqrshrun_n_s16(vqaddq_s16(yLo, vmulq_s16(dLo, vBCoef)), 6);
+                            uint8x8_t bHi = vqrshrun_n_s16(vqaddq_s16(yHi, vmulq_s16(dHi, vBCoef)), 6);
+                            uint8x8_t gLo = vqrshrun_n_s16(vqsubq_s16(vqsubq_s16(yLo, vmulq_s16(dLo, vGUCoef)), vmulq_s16(eLo, vGVCoef)), 6);
+                            uint8x8_t gHi = vqrshrun_n_s16(vqsubq_s16(vqsubq_s16(yHi, vmulq_s16(dHi, vGUCoef)), vmulq_s16(eHi, vGVCoef)), 6);
+                            uint8x8_t rLo = vqrshrun_n_s16(vqaddq_s16(yLo, vmulq_s16(eLo, vRCoef)), 6);
+                            uint8x8_t rHi = vqrshrun_n_s16(vqaddq_s16(yHi, vmulq_s16(eHi, vRCoef)), 6);
+
+                            uint8x16x4_t bgra;
+                            bgra.val[0] = vcombine_u8(bLo, bHi);
+                            bgra.val[1] = vcombine_u8(gLo, gHi);
+                            bgra.val[2] = vcombine_u8(rLo, rHi);
+                            bgra.val[3] = vAlpha;
+                            vst4q_u8(dstRow + col * 4, bgra);
+                        }
+                    }
+#endif
+                    for (; col < copyW; ++col) {
                         int32_t sx = srcX0 + col;
                         int yVal = 298 * ((int) yRow[col] - 16);
                         int d = (int) uRow[sx >> 1] - 128;
                         int e = (int) vRow[sx >> 1] - 128;
 
-                        /* BT.709 limited-range YUV -> BGRA */
-                        dstRow[col * 4 + 0] = h264ClampByte((yVal + 541 * d + 128) >> 8);           /* B */
-                        dstRow[col * 4 + 1] = h264ClampByte((yVal - 55 * d - 136 * e + 128) >> 8);  /* G */
-                        dstRow[col * 4 + 2] = h264ClampByte((yVal + 459 * e + 128) >> 8);           /* R */
-                        dstRow[col * 4 + 3] = 255;                                                   /* A */
+                        dstRow[col * 4 + 0] = h264ClampByte((yVal + 541 * d + 128) >> 8);
+                        dstRow[col * 4 + 1] = h264ClampByte((yVal - 55 * d - 136 * e + 128) >> 8);
+                        dstRow[col * 4 + 2] = h264ClampByte((yVal + 459 * e + 128) >> 8);
+                        dstRow[col * 4 + 3] = 255;
                     }
                 } else {
                     const uint8_t *uvRow = uvPlane + (size_t) uvRowIdx * (size_t) uvStride;
-                    for (int32_t col = 0; col < copyW; ++col) {
+#if defined(__aarch64__)
+                    if (neonAlignedX) {
+                        for (; col + 16 <= copyW; col += 16) {
+                            uint8x16_t y16 = vld1q_u8(yRow + col);
+                            uint8x8x2_t uvPairs = vld2_u8(uvRow + srcX0 + col);
+                            uint8x8x2_t uDup = vzip_u8(uvPairs.val[0], uvPairs.val[0]);
+                            uint8x8x2_t vDup = vzip_u8(uvPairs.val[1], uvPairs.val[1]);
+
+                            int16x8_t yLo = vmulq_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(y16))), vYBias), vYCoef);
+                            int16x8_t yHi = vmulq_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(y16))), vYBias), vYCoef);
+                            int16x8_t dLo = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(uDup.val[0])), vUVBias);
+                            int16x8_t dHi = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(uDup.val[1])), vUVBias);
+                            int16x8_t eLo = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vDup.val[0])), vUVBias);
+                            int16x8_t eHi = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vDup.val[1])), vUVBias);
+
+                            uint8x8_t bLo = vqrshrun_n_s16(vqaddq_s16(yLo, vmulq_s16(dLo, vBCoef)), 6);
+                            uint8x8_t bHi = vqrshrun_n_s16(vqaddq_s16(yHi, vmulq_s16(dHi, vBCoef)), 6);
+                            uint8x8_t gLo = vqrshrun_n_s16(vqsubq_s16(vqsubq_s16(yLo, vmulq_s16(dLo, vGUCoef)), vmulq_s16(eLo, vGVCoef)), 6);
+                            uint8x8_t gHi = vqrshrun_n_s16(vqsubq_s16(vqsubq_s16(yHi, vmulq_s16(dHi, vGUCoef)), vmulq_s16(eHi, vGVCoef)), 6);
+                            uint8x8_t rLo = vqrshrun_n_s16(vqaddq_s16(yLo, vmulq_s16(eLo, vRCoef)), 6);
+                            uint8x8_t rHi = vqrshrun_n_s16(vqaddq_s16(yHi, vmulq_s16(eHi, vRCoef)), 6);
+
+                            uint8x16x4_t bgra;
+                            bgra.val[0] = vcombine_u8(bLo, bHi);
+                            bgra.val[1] = vcombine_u8(gLo, gHi);
+                            bgra.val[2] = vcombine_u8(rLo, rHi);
+                            bgra.val[3] = vAlpha;
+                            vst4q_u8(dstRow + col * 4, bgra);
+                        }
+                    }
+#endif
+                    for (; col < copyW; ++col) {
                         int32_t sx = srcX0 + col;
                         int32_t uvOff = (sx & ~1);
                         int yVal = 298 * ((int) yRow[col] - 16);
                         int d = (int) uvRow[uvOff] - 128;
                         int e = (int) uvRow[uvOff + 1] - 128;
 
-                        /* BT.709 limited-range YUV -> BGRA */
-                        dstRow[col * 4 + 0] = h264ClampByte((yVal + 541 * d + 128) >> 8);           /* B */
-                        dstRow[col * 4 + 1] = h264ClampByte((yVal - 55 * d - 136 * e + 128) >> 8);  /* G */
-                        dstRow[col * 4 + 2] = h264ClampByte((yVal + 459 * e + 128) >> 8);           /* R */
-                        dstRow[col * 4 + 3] = 255;                                                   /* A */
+                        dstRow[col * 4 + 0] = h264ClampByte((yVal + 541 * d + 128) >> 8);
+                        dstRow[col * 4 + 1] = h264ClampByte((yVal - 55 * d - 136 * e + 128) >> 8);
+                        dstRow[col * 4 + 2] = h264ClampByte((yVal + 459 * e + 128) >> 8);
+                        dstRow[col * 4 + 3] = 255;
                     }
                 }
             }
@@ -408,10 +488,11 @@ static void h264BlitYuvToBgra(rfbClient *client, H264Context *ctx,
 
 static bool h264DrainOutput(rfbClient *client, H264Context *ctx, int64_t waitUs) {
     bool gotFrame = false;
+    bool waited = false;
     AMediaCodecBufferInfo info;
 
     for (int attempt = 0; attempt < 16; ++attempt) {
-        int64_t timeout = (attempt == 0 && !gotFrame) ? waitUs : 0;
+        int64_t timeout = (!gotFrame && !waited) ? waitUs : 0;
         ssize_t outIdx = AMediaCodec_dequeueOutputBuffer(ctx->codec, &info, timeout);
 
         if (outIdx >= 0) {
@@ -419,6 +500,11 @@ static bool h264DrainOutput(rfbClient *client, H264Context *ctx, int64_t waitUs)
             uint8_t *outBuf = AMediaCodec_getOutputBuffer(ctx->codec, (size_t) outIdx, &outSize);
             if (outBuf && info.size > 0 && (size_t) info.offset + (size_t) info.size <= outSize) {
                 h264BlitYuvToBgra(client, ctx, outBuf + info.offset, (size_t) info.size);
+                if (!ctx->hasDecodedFrame) {
+                    ctx->hasDecodedFrame = true;
+                    log_info("OpenH264: First decoded frame blitted (%ux%u @ %u,%u)",
+                             ctx->width, ctx->height, ctx->x, ctx->y);
+                }
                 gotFrame = true;
             }
             AMediaCodec_releaseOutputBuffer(ctx->codec, (size_t) outIdx, false);
@@ -431,6 +517,7 @@ static bool h264DrainOutput(rfbClient *client, H264Context *ctx, int64_t waitUs)
         } else if (outIdx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
             continue;
         } else {
+            waited = true;
             break;
         }
     }
@@ -475,8 +562,8 @@ static bool h264DecodePacket(rfbClient *client, H264Context *ctx, const uint8_t 
         }
     }
 
-    /* Wait up to 40ms for decoded output (zero-latency on hardware decoders) */
-    h264DrainOutput(client, ctx, 40000);
+    /* Wait briefly for decoded output (shorter after first frame for crisp low-latency) */
+    h264DrainOutput(client, ctx, ctx->hasDecodedFrame ? 12000 : 40000);
     return true;
 }
 

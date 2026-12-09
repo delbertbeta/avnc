@@ -179,6 +179,12 @@ class Dispatcher(private val activity: VncActivity) {
         return viewModel.messenger?.sendKey(keySym, xtCode, isDown) ?: false
     }
 
+    fun onCommitUnicodeText(text: String): Boolean {
+        val messenger = viewModel.messenger ?: return false
+        messenger.sendUnicodeTextViaClipboard(text)
+        return true
+    }
+
     /**************************************************************************
      * Available actions
      **************************************************************************/

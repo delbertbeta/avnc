@@ -21,12 +21,12 @@ jobs:
           java-version: '17'
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-      - name: Build Debug APK (signed with debug keystore)
-        run: ./gradlew assembleDebug
+      - name: Build Release-optimized CI APK (signed with debug keystore)
+        run: ./gradlew assembleCi
 
-      - name: Upload Debug APK
+      - name: Upload CI APK
         uses: actions/upload-artifact@v7
         with:
-          name: avnc-open-h264-debug-apk
+          name: avnc-open-h264-ci-apk
           archive: false
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/ci/app-ci.apk

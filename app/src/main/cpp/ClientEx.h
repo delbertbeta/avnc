@@ -35,6 +35,9 @@ struct ClientEx {
     // Open H.264 decoder state (managed by H264Extension.h)
     H264State *h264;
 
+    // Whether user explicitly requested Raw encoding
+    bool useRawEncoding;
+
     // Protects modification to framebuffer & cursor
     MUTEX(mutex);
 };
@@ -72,6 +75,7 @@ ClientEx *assignClientExtension(rfbClient *client) {
         INIT_MUTEX(ex->mutex);
         ex->cursor = nullptr;
         ex->h264 = nullptr;
+        ex->useRawEncoding = false;
         setClientExtension(client, ex);
     }
     return ex;

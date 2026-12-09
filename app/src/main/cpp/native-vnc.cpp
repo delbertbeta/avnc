@@ -341,6 +341,10 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
     }
 
     client->appData.qualityLevel = image_quality;
+    auto ex = getClientExtension(client);
+    if (ex) {
+        ex->useRawEncoding = (use_raw_encoding == JNI_TRUE);
+    }
     if (use_raw_encoding)
         client->appData.encodingsString = "raw";
 
@@ -375,7 +379,8 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeInit(JNIEnv *env, jobject /*thiz*/, jlo
     client->serverPort = port < 100 ? port + 5900 : port;
 
     if (rfbClientConnect(client) && rfbClientInitialise(client)) {
-        if (!client->appData.encodingsString) {
+        auto ex = getClientExtension(client);
+        if (!ex || !ex->useRawEncoding) {
             sendOpenH264PreferredEncodings(client);
         }
         return JNI_TRUE;
