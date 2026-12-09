@@ -24,8 +24,14 @@
 
 #define RFB_ENCODING_OPEN_H264        50
 #define RFB_ENCODING_OPEN_AV1         51
+#define RFB_ENCODING_OPEN_OPUS        (-351)
+#define RFB_ENCODING_WAYVNC_PRIVACY   (-352)
+#define RFB_SERVER_MSG_OPEN_OPUS      180
+#define OPEN_OPUS_MAX_PACKET_BYTES    4096
 #define OPEN_H264_MAX_CONTEXTS        64
 #define OPEN_H264_MAX_PAYLOAD_BYTES   (32 * 1024 * 1024)
+
+static void avncOnAudioPacket(rfbClient *client, const uint8_t *data, size_t len);
 
 /* Android MediaCodec color format constants (API 21+) */
 #define AVNC_COLOR_YUV420_PLANAR           19          /* I420 */
@@ -703,25 +709,35 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
         }
     };
 
-    /* 1. Prefer Open AV1 (51) if device has AV1 decoder, then Open H.264 (50) */
-    bool wantAv1 = h264DeviceSupportsAv1();
-    if (wantAv1) {
-        addEnc(RFB_ENCODING_OPEN_AV1);
-    }
-    addEnc(RFB_ENCODING_OPEN_H264);
+    auto ex = getClientExtension(client);
+    bool useRaw = (ex && ex->useRawEncoding);
+    bool wantAudio = (ex && ex->enableAudio);
+    bool wantPrivacy = (ex && ex->privacyMode);
 
-    /* 2. Standard fallback encodings (same order as libvncclient) */
-    addEnc(rfbEncodingCopyRect);
-    addEnc(rfbEncodingTight);
-    addEnc(rfbEncodingHextile);
-    addEnc(rfbEncodingZlib);
-    addEnc(rfbEncodingZRLE);
-    addEnc(rfbEncodingZYWRLE);
-    addEnc(rfbEncodingUltra);
-    addEnc(rfbEncodingUltraZip);
-    addEnc(rfbEncodingCoRRE);
-    addEnc(rfbEncodingRRE);
-    addEnc(rfbEncodingRaw);
+    /* 1. Prefer Open AV1 (51) -> Open H.264 (50), unless Raw was explicitly selected */
+    bool wantAv1 = false;
+    if (useRaw) {
+        addEnc(rfbEncodingRaw);
+    } else {
+        wantAv1 = h264DeviceSupportsAv1();
+        if (wantAv1) {
+            addEnc(RFB_ENCODING_OPEN_AV1);
+        }
+        addEnc(RFB_ENCODING_OPEN_H264);
+
+        /* 2. Standard fallback encodings (same order as libvncclient) */
+        addEnc(rfbEncodingCopyRect);
+        addEnc(rfbEncodingTight);
+        addEnc(rfbEncodingHextile);
+        addEnc(rfbEncodingZlib);
+        addEnc(rfbEncodingZRLE);
+        addEnc(rfbEncodingZYWRLE);
+        addEnc(rfbEncodingUltra);
+        addEnc(rfbEncodingUltraZip);
+        addEnc(rfbEncodingCoRRE);
+        addEnc(rfbEncodingRRE);
+        addEnc(rfbEncodingRaw);
+    }
 
     /* 3. Compression & quality levels */
     if (client->appData.compressLevel >= 0 && client->appData.compressLevel <= 9) {
@@ -755,13 +771,52 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     if (client->GotXCutTextUTF8) {
         addEnc(rfbEncodingExtendedClipboard);
     }
+    if (wantAudio) {
+        addEnc(RFB_ENCODING_OPEN_OPUS);
+    }
+    if (wantPrivacy) {
+        addEnc(RFB_ENCODING_WAYVNC_PRIVACY);
+    }
 
     size_t msgLen = sz_rfbSetEncodingsMsg + (size_t) n * 4;
     se->nEncodings = rfbClientSwap16IfLE(n);
 
-    log_info("OpenVideo: Sending SetEncodings with %s prioritized (%u encodings)",
-             wantAv1 ? "Open AV1 (51) -> Open H.264 (50)" : "Open H.264 (50)", n);
+    log_info("OpenVideo: Sending SetEncodings (%s, audio=%d, privacy=%d, %u encodings)",
+             useRaw ? "Raw" : (wantAv1 ? "Open AV1 (51) -> Open H.264 (50)" : "Open H.264 (50)"),
+             wantAudio ? 1 : 0, wantPrivacy ? 1 : 0, n);
     return WriteToRFBServer(client, buf.bytes, (unsigned int) msgLen);
+}
+
+static rfbBool handleOpenAudioMessage(rfbClient *client, rfbServerToClientMsg *message) {
+    if (!client || !message || message->type != RFB_SERVER_MSG_OPEN_OPUS) {
+        return FALSE;
+    }
+
+    uint8_t hdr[3];
+    if (!ReadFromRFBServer(client, (char *) hdr, 3)) {
+        return FALSE;
+    }
+
+    uint8_t flags = hdr[0];
+    uint16_t payloadLen = ((uint16_t) hdr[1] << 8) | (uint16_t) hdr[2];
+    if (payloadLen > OPEN_OPUS_MAX_PACKET_BYTES) {
+        log_error("OpenAudio: Rejecting oversized Opus packet (%u bytes)", payloadLen);
+        return FALSE;
+    }
+
+    if (payloadLen == 0) {
+        return TRUE;
+    }
+
+    uint8_t opusBuf[OPEN_OPUS_MAX_PACKET_BYTES];
+    if (!ReadFromRFBServer(client, (char *) opusBuf, payloadLen)) {
+        return FALSE;
+    }
+
+    if (flags == 0x01) {
+        avncOnAudioPacket(client, opusBuf, payloadLen);
+    }
+    return TRUE;
 }
 
 static int openH264Encodings[] = { RFB_ENCODING_OPEN_AV1, RFB_ENCODING_OPEN_H264, 0 };
@@ -769,7 +824,7 @@ static int openH264Encodings[] = { RFB_ENCODING_OPEN_AV1, RFB_ENCODING_OPEN_H264
 static rfbClientProtocolExtension openH264ProtocolExtension = {
     openH264Encodings,
     handleOpenH264Encoding,
-    nullptr,
+    handleOpenAudioMessage,
     nullptr,
     nullptr,
     nullptr

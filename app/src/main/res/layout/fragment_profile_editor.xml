@@ -85,6 +85,20 @@
                 android:hint="@string/hint_password"
                 android:inputType="textPassword"
                 android:text="@={profile.password}" />
+
+            <CheckBox
+                android:id="@+id/enable_audio"
+                style="@style/FormField.CheckBox"
+                android:layout_width="match_parent"
+                android:checked="@={profile.fEnableAudio}"
+                android:text="@string/title_enable_audio" />
+
+            <CheckBox
+                android:id="@+id/privacy_mode"
+                style="@style/FormField.CheckBox"
+                android:layout_width="match_parent"
+                android:checked="@={profile.fPrivacyMode}"
+                android:text="@string/title_privacy_mode" />
         </LinearLayout>
     </ScrollView>
 </layout>

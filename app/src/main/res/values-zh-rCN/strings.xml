@@ -236,4 +236,6 @@
     <string name="pref_gesture_action_remote_back_press">在服务器上按返回</string>
     <string name="pref_vk_use_super_with_single_tap">单次轻按使用超级键</string>
     <string name="pref_bell">响铃</string>
+    <string name="title_enable_audio">音频转发 (Opus)</string>
+    <string name="title_privacy_mode">受控端黑屏 (隐私模式)</string>
 </resources>

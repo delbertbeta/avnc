@@ -233,6 +233,26 @@
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintTop_toBottomOf="@id/button_up_delay" />
 
+                    <!--Audio forwarding (Opus)-->
+                    <CheckBox
+                        android:id="@+id/enable_audio"
+                        style="@style/FormField.CheckBox"
+                        android:checked="@={viewModel.profile.fEnableAudio}"
+                        android:text="@string/title_enable_audio"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/resize_remote_desktop" />
+
+                    <!--Privacy blackout mode-->
+                    <CheckBox
+                        android:id="@+id/privacy_mode"
+                        style="@style/FormField.CheckBox"
+                        android:checked="@={viewModel.profile.fPrivacyMode}"
+                        android:text="@string/title_privacy_mode"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/enable_audio" />
+
                     <!--Image Quality-->
                     <TextView
                         android:id="@+id/image_quality_label"
@@ -257,7 +277,7 @@
                         android:progress="@={viewModel.profile.imageQuality}"
                         app:layout_constraintEnd_toStartOf="@id/raw_encoding"
                         app:layout_constraintStart_toEndOf="@id/image_quality_label"
-                        app:layout_constraintTop_toBottomOf="@id/resize_remote_desktop" />
+                        app:layout_constraintTop_toBottomOf="@id/privacy_mode" />
 
                     <CheckBox
                         android:id="@+id/raw_encoding"

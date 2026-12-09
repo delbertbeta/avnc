@@ -209,6 +209,8 @@ data class ServerProfile(
         private const val FLAG_BUTTON_UP_DELAY = 0x02L
         private const val FLAG_ZOOM_LOCKED = 0x04L
         const val FLAG_CONNECT_ON_APP_START = 0x08L
+        const val FLAG_ENABLE_AUDIO = 0x10L
+        const val FLAG_PRIVACY_MODE = 0x20L
     }
 
     /**
@@ -239,6 +241,18 @@ data class ServerProfile(
      */
     @IgnoredOnParcel
     var fConnectOnAppStart by Flag(FLAG_CONNECT_ON_APP_START)
+
+    /**
+     * Request Open Opus audio forwarding (RFB pseudo-encoding -351) from host.
+     */
+    @IgnoredOnParcel
+    var fEnableAudio by Flag(FLAG_ENABLE_AUDIO)
+
+    /**
+     * Request host privacy blackout mode (RFB pseudo-encoding -352) while connected.
+     */
+    @IgnoredOnParcel
+    var fPrivacyMode by Flag(FLAG_PRIVACY_MODE)
 
     /**
      * Checks if this profile is persisted in database.

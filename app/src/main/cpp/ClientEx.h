@@ -38,6 +38,10 @@ struct ClientEx {
     // Whether user explicitly requested Raw encoding
     bool useRawEncoding;
 
+    // Optional extensions configured per ServerProfile
+    bool enableAudio;
+    bool privacyMode;
+
     // Protects modification to framebuffer & cursor
     MUTEX(mutex);
 };
@@ -76,6 +80,8 @@ ClientEx *assignClientExtension(rfbClient *client) {
         ex->cursor = nullptr;
         ex->h264 = nullptr;
         ex->useRawEncoding = false;
+        ex->enableAudio = false;
+        ex->privacyMode = false;
         setClientExtension(client, ex);
     }
     return ex;
