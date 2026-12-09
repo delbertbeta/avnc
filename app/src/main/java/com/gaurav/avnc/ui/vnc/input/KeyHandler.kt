@@ -149,14 +149,6 @@ class KeyHandler(private val dispatcher: Dispatcher, prefs: AppPreferences) {
      *         or if event could not be mapped to a suitable XKeySym
      */
     private fun handleKeyEvent(event: KeyEvent): Boolean {
-        @Suppress("DEPRECATION")
-        if (event.action == KeyEvent.ACTION_MULTIPLE && event.keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            val chars = event.characters
-            if (!chars.isNullOrEmpty() && chars.any { it.code > 0x7F }) {
-                return dispatcher.onCommitUnicodeText(chars)
-            }
-        }
-
         val model = EventModel(event)
 
         generateInEvents(model)
