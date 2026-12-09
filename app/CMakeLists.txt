@@ -79,3 +79,6 @@ target_link_libraries(native-vnc ${LIB_LOG})
 
 find_library(LIB_GLES GLESv2)
 target_link_libraries(native-vnc ${LIB_GLES})
+
+find_library(LIB_MEDIANDK mediandk)
+target_link_libraries(native-vnc ${LIB_MEDIANDK})

@@ -12,6 +12,8 @@
 #include <jni.h>
 #include "Cursor.h"
 
+struct H264State;
+
 /**
  * We attach some additional data to every rfbClient.
  * ClientEx is used as wrapper for this data.
@@ -29,6 +31,9 @@ struct ClientEx {
 
     // Cursor data used for client-side cursor rendering
     Cursor *cursor;
+
+    // Open H.264 decoder state (managed by H264Extension.h)
+    H264State *h264;
 
     // Protects modification to framebuffer & cursor
     MUTEX(mutex);
@@ -66,6 +71,7 @@ ClientEx *assignClientExtension(rfbClient *client) {
     if (ex) {
         INIT_MUTEX(ex->mutex);
         ex->cursor = nullptr;
+        ex->h264 = nullptr;
         setClientExtension(client, ex);
     }
     return ex;

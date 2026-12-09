@@ -1,0 +1,670 @@
+/*
+ * Copyright (c) 2026  delbertbeta.
+ *
+ * SPDX-License-Identifier:  GPL-3.0-or-later
+ *
+ * Open H.264 (RFB encoding 50) protocol extension for AVNC using Android NDK AMediaCodec.
+ */
+
+#ifndef AVNC_H264EXTENSION_H
+#define AVNC_H264EXTENSION_H
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <media/NdkMediaCodec.h>
+#include <media/NdkMediaFormat.h>
+#include <rfb/rfbclient.h>
+
+#include "ClientEx.h"
+#include "Utility.h"
+
+#define RFB_ENCODING_OPEN_H264        50
+#define OPEN_H264_MAX_CONTEXTS        64
+#define OPEN_H264_MAX_PAYLOAD_BYTES   (32 * 1024 * 1024)
+
+/* Android MediaCodec color format constants (API 21+) */
+#define AVNC_COLOR_YUV420_PLANAR           19          /* I420 */
+#define AVNC_COLOR_YUV420_SEMIPLANAR       21          /* NV12 */
+#define AVNC_COLOR_YUV420_FLEXIBLE         2135033992  /* 0x7F420888 */
+#define AVNC_COLOR_QCOM_YUV420_SEMIPLANAR  0x7FA30C00
+
+struct H264Context {
+    uint16_t x;
+    uint16_t y;
+    uint16_t width;
+    uint16_t height;
+
+    AMediaCodec *codec;
+
+    int32_t fmtWidth;
+    int32_t fmtHeight;
+    int32_t stride;
+    int32_t sliceHeight;
+    int32_t colorFormat;
+    int32_t cropLeft;
+    int32_t cropTop;
+    int32_t cropRight;
+    int32_t cropBottom;
+    bool hasCrop;
+
+    int64_t ptsUs;
+};
+
+struct H264State {
+    H264Context *contexts[OPEN_H264_MAX_CONTEXTS];
+    int numContexts;
+    uint8_t *rxBuf;
+    size_t rxCap;
+};
+
+static inline uint8_t h264ClampByte(int v) {
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return (uint8_t) v;
+}
+
+static void h264DestroyContext(H264Context *ctx) {
+    if (!ctx) return;
+    if (ctx->codec) {
+        AMediaCodec_stop(ctx->codec);
+        AMediaCodec_delete(ctx->codec);
+        ctx->codec = nullptr;
+    }
+    free(ctx);
+}
+
+static void h264DestroyAllContexts(H264State *state) {
+    if (!state) return;
+    for (int i = 0; i < state->numContexts; ++i) {
+        h264DestroyContext(state->contexts[i]);
+        state->contexts[i] = nullptr;
+    }
+    state->numContexts = 0;
+}
+
+static H264State *h264GetOrCreateState(rfbClient *client) {
+    auto ex = getClientExtension(client);
+    if (!ex) return nullptr;
+    if (!ex->h264) {
+        auto state = (H264State *) calloc(1, sizeof(H264State));
+        if (!state) return nullptr;
+        ex->h264 = state;
+    }
+    return ex->h264;
+}
+
+static void resetH264State(rfbClient *client) {
+    auto ex = getClientExtension(client);
+    if (ex && ex->h264) {
+        h264DestroyAllContexts(ex->h264);
+    }
+}
+
+static void freeH264State(rfbClient *client) {
+    auto ex = getClientExtension(client);
+    if (ex && ex->h264) {
+        h264DestroyAllContexts(ex->h264);
+        free(ex->h264->rxBuf);
+        free(ex->h264);
+        ex->h264 = nullptr;
+    }
+}
+
+/* Locate Annex-B start code (00 00 01 or 00 00 00 01) starting at pos. */
+static size_t h264FindStartCode(const uint8_t *data, size_t len, size_t pos, size_t *scLenOut) {
+    while (pos + 3 <= len) {
+        if (data[pos] == 0x00 && data[pos + 1] == 0x00) {
+            if (data[pos + 2] == 0x01) {
+                if (scLenOut) *scLenOut = 3;
+                return pos;
+            }
+            if (pos + 4 <= len && data[pos + 2] == 0x00 && data[pos + 3] == 0x01) {
+                if (scLenOut) *scLenOut = 4;
+                return pos;
+            }
+        }
+        ++pos;
+    }
+    if (scLenOut) *scLenOut = 0;
+    return len;
+}
+
+/* Extract first SPS (NAL 7) and PPS (NAL 8) including their start codes if present. */
+static void h264ExtractSpsPps(const uint8_t *data, size_t len,
+                              const uint8_t **spsOut, size_t *spsLenOut,
+                              const uint8_t **ppsOut, size_t *ppsLenOut) {
+    *spsOut = nullptr;
+    *spsLenOut = 0;
+    *ppsOut = nullptr;
+    *ppsLenOut = 0;
+
+    size_t scLen = 0;
+    size_t pos = h264FindStartCode(data, len, 0, &scLen);
+    while (pos < len) {
+        size_t nalStart = pos + scLen;
+        size_t nextScLen = 0;
+        size_t nextPos = h264FindStartCode(data, len, nalStart, &nextScLen);
+
+        if (nalStart < nextPos) {
+            uint8_t nalType = data[nalStart] & 0x1F;
+            if (nalType == 7 && *spsOut == nullptr) {
+                *spsOut = data + pos;
+                *spsLenOut = nextPos - pos;
+            } else if (nalType == 8 && *ppsOut == nullptr) {
+                *ppsOut = data + pos;
+                *ppsLenOut = nextPos - pos;
+            }
+        }
+        pos = nextPos;
+        scLen = nextScLen;
+    }
+}
+
+static void h264UpdateOutputFormat(H264Context *ctx, AMediaFormat *fmt) {
+    if (!ctx || !fmt) return;
+
+    int32_t val = 0;
+    if (AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, &val) && val > 0)
+        ctx->fmtWidth = val;
+    if (AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, &val) && val > 0)
+        ctx->fmtHeight = val;
+    if (AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_STRIDE, &val) && val > 0)
+        ctx->stride = val;
+    if (AMediaFormat_getInt32(fmt, "slice-height", &val) && val > 0)
+        ctx->sliceHeight = val;
+    if (AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, &val))
+        ctx->colorFormat = val;
+
+    int32_t cl = 0, ct = 0, cr = 0, cb = 0;
+    if (AMediaFormat_getInt32(fmt, "crop-left", &cl) &&
+        AMediaFormat_getInt32(fmt, "crop-top", &ct) &&
+        AMediaFormat_getInt32(fmt, "crop-right", &cr) &&
+        AMediaFormat_getInt32(fmt, "crop-bottom", &cb)) {
+        ctx->cropLeft = cl;
+        ctx->cropTop = ct;
+        ctx->cropRight = cr;
+        ctx->cropBottom = cb;
+        ctx->hasCrop = true;
+    }
+
+    if (ctx->stride <= 0) ctx->stride = ctx->fmtWidth > 0 ? ctx->fmtWidth : ctx->width;
+    if (ctx->sliceHeight <= 0) ctx->sliceHeight = ctx->fmtHeight > 0 ? ctx->fmtHeight : ctx->height;
+
+    log_info("OpenH264 output format: %dx%d stride=%d slice=%d colorFmt=0x%x crop=%d(%d,%d,%d,%d)",
+             ctx->fmtWidth, ctx->fmtHeight, ctx->stride, ctx->sliceHeight,
+             ctx->colorFormat, ctx->hasCrop ? 1 : 0,
+             ctx->cropLeft, ctx->cropTop, ctx->cropRight, ctx->cropBottom);
+}
+
+static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
+                                      const uint8_t *initialData, size_t initialLen) {
+    AMediaCodec *codec = AMediaCodec_createDecoderByType("video/avc");
+    if (!codec) {
+        log_error("OpenH264: AMediaCodec_createDecoderByType(video/avc) failed");
+        return nullptr;
+    }
+
+    AMediaFormat *fmt = AMediaFormat_new();
+    if (!fmt) {
+        AMediaCodec_delete(codec);
+        return nullptr;
+    }
+
+    AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, width);
+    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, height);
+    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, AVNC_COLOR_YUV420_FLEXIBLE);
+    AMediaFormat_setInt32(fmt, "low-latency", 1);
+
+    const uint8_t *sps = nullptr, *pps = nullptr;
+    size_t spsLen = 0, ppsLen = 0;
+    if (initialData && initialLen > 0) {
+        h264ExtractSpsPps(initialData, initialLen, &sps, &spsLen, &pps, &ppsLen);
+        if (sps && spsLen > 0) {
+            AMediaFormat_setBuffer(fmt, "csd-0", (void *) sps, spsLen);
+        }
+        if (pps && ppsLen > 0) {
+            AMediaFormat_setBuffer(fmt, "csd-1", (void *) pps, ppsLen);
+        }
+    }
+
+    media_status_t st = AMediaCodec_configure(codec, fmt, nullptr, nullptr, 0);
+    AMediaFormat_delete(fmt);
+    if (st != AMEDIA_OK) {
+        log_error("OpenH264: AMediaCodec_configure failed (%d) for %ux%u", (int) st, width, height);
+        AMediaCodec_delete(codec);
+        return nullptr;
+    }
+
+    st = AMediaCodec_start(codec);
+    if (st != AMEDIA_OK) {
+        log_error("OpenH264: AMediaCodec_start failed (%d)", (int) st);
+        AMediaCodec_delete(codec);
+        return nullptr;
+    }
+
+    auto ctx = (H264Context *) calloc(1, sizeof(H264Context));
+    if (!ctx) {
+        AMediaCodec_stop(codec);
+        AMediaCodec_delete(codec);
+        return nullptr;
+    }
+
+    ctx->x = x;
+    ctx->y = y;
+    ctx->width = width;
+    ctx->height = height;
+    ctx->codec = codec;
+    ctx->fmtWidth = width;
+    ctx->fmtHeight = height;
+    ctx->stride = width;
+    ctx->sliceHeight = height;
+    ctx->colorFormat = AVNC_COLOR_YUV420_SEMIPLANAR;
+
+    AMediaFormat *outFmt = AMediaCodec_getOutputFormat(codec);
+    if (outFmt) {
+        h264UpdateOutputFormat(ctx, outFmt);
+        AMediaFormat_delete(outFmt);
+    }
+
+    log_info("OpenH264: Created AMediaCodec decoder for rect (%u,%u %ux%u) sps=%zu pps=%zu",
+             x, y, width, height, spsLen, ppsLen);
+    return ctx;
+}
+
+static H264Context *h264GetContext(H264State *state,
+                                   uint16_t x, uint16_t y, uint16_t width, uint16_t height,
+                                   bool forceReset,
+                                   const uint8_t *initialData, size_t initialLen) {
+    for (int i = 0; i < state->numContexts; ++i) {
+        H264Context *c = state->contexts[i];
+        if (c && c->x == x && c->y == y && c->width == width && c->height == height) {
+            if (forceReset) {
+                h264DestroyContext(c);
+                state->contexts[i] = h264CreateContext(x, y, width, height, initialData, initialLen);
+                if (!state->contexts[i]) {
+                    state->contexts[i] = state->contexts[--state->numContexts];
+                    state->contexts[state->numContexts] = nullptr;
+                    return nullptr;
+                }
+                return state->contexts[i];
+            }
+            return c;
+        }
+    }
+
+    if (state->numContexts >= OPEN_H264_MAX_CONTEXTS) {
+        log_error("OpenH264: Max contexts (%d) reached, resetting all", OPEN_H264_MAX_CONTEXTS);
+        h264DestroyAllContexts(state);
+    }
+
+    H264Context *c = h264CreateContext(x, y, width, height, initialData, initialLen);
+    if (!c) return nullptr;
+    state->contexts[state->numContexts++] = c;
+    return c;
+}
+
+/*
+ * Convert decoded YUV420 (NV12 semi-planar or I420 planar, BT.709 limited range)
+ * directly into AVNC's 32-bit BGRA framebuffer at (ctx->x, ctx->y).
+ */
+static void h264BlitYuvToBgra(rfbClient *client, H264Context *ctx,
+                              const uint8_t *yuv, size_t yuvSize) {
+    if (!client || !ctx || !yuv || client->format.bitsPerPixel != 32) return;
+
+    auto ex = getClientExtension(client);
+    if (!ex) return;
+
+    int32_t stride = ctx->stride > 0 ? ctx->stride : (int32_t) ctx->width;
+    int32_t sliceH = ctx->sliceHeight > 0 ? ctx->sliceHeight : (int32_t) ctx->height;
+    int32_t srcX0 = ctx->hasCrop ? ctx->cropLeft : 0;
+    int32_t srcY0 = ctx->hasCrop ? ctx->cropTop : 0;
+    int32_t srcW = ctx->hasCrop ? (ctx->cropRight - ctx->cropLeft + 1) : (int32_t) ctx->width;
+    int32_t srcH = ctx->hasCrop ? (ctx->cropBottom - ctx->cropTop + 1) : (int32_t) ctx->height;
+
+    if (srcW > (int32_t) ctx->width) srcW = ctx->width;
+    if (srcH > (int32_t) ctx->height) srcH = ctx->height;
+    if (srcW <= 0 || srcH <= 0 || stride <= 0 || sliceH <= 0) return;
+
+    bool isPlanar = (ctx->colorFormat == AVNC_COLOR_YUV420_PLANAR);
+    size_t yPlaneSize = (size_t) stride * (size_t) sliceH;
+    size_t minNeeded = yPlaneSize + (yPlaneSize / 2);
+
+    if (yuvSize < minNeeded) {
+        /* Some decoders omit vertical padding between Y and UV; retry with fmtHeight */
+        int32_t fallbackSlice = ctx->fmtHeight > 0 ? ctx->fmtHeight : (int32_t) ctx->height;
+        size_t fbYSize = (size_t) stride * (size_t) fallbackSlice;
+        if (yuvSize >= fbYSize + (fbYSize / 2)) {
+            sliceH = fallbackSlice;
+            yPlaneSize = fbYSize;
+        } else {
+            log_error("OpenH264: Output buffer too small (%zu < %zu) stride=%d slice=%d",
+                      yuvSize, minNeeded, stride, sliceH);
+            return;
+        }
+    }
+
+    const uint8_t *yPlane = yuv;
+    const uint8_t *uvPlane = yuv + yPlaneSize;
+    const uint8_t *uPlane = uvPlane;
+    const uint8_t *vPlane = uvPlane + ((size_t) (stride / 2) * (size_t) (sliceH / 2));
+    int32_t uvStride = isPlanar ? (stride / 2) : stride;
+
+    LOCK(ex->mutex);
+    if (client->frameBuffer && ex->fbRealWidth > 0 && ex->fbRealHeight > 0) {
+        int32_t dstX0 = ctx->x;
+        int32_t dstY0 = ctx->y;
+        int32_t copyW = srcW;
+        int32_t copyH = srcH;
+
+        if (dstX0 + copyW > ex->fbRealWidth) copyW = ex->fbRealWidth - dstX0;
+        if (dstY0 + copyH > ex->fbRealHeight) copyH = ex->fbRealHeight - dstY0;
+
+        if (copyW > 0 && copyH > 0) {
+            for (int32_t row = 0; row < copyH; ++row) {
+                int32_t sy = srcY0 + row;
+                const uint8_t *yRow = yPlane + (size_t) sy * (size_t) stride + srcX0;
+                uint8_t *dstRow = client->frameBuffer +
+                                  (((size_t) (dstY0 + row) * (size_t) ex->fbRealWidth) + (size_t) dstX0) * 4;
+
+                int32_t uvRowIdx = sy >> 1;
+                if (isPlanar) {
+                    const uint8_t *uRow = uPlane + (size_t) uvRowIdx * (size_t) uvStride;
+                    const uint8_t *vRow = vPlane + (size_t) uvRowIdx * (size_t) uvStride;
+                    for (int32_t col = 0; col < copyW; ++col) {
+                        int32_t sx = srcX0 + col;
+                        int yVal = 298 * ((int) yRow[col] - 16);
+                        int d = (int) uRow[sx >> 1] - 128;
+                        int e = (int) vRow[sx >> 1] - 128;
+
+                        /* BT.709 limited-range YUV -> BGRA */
+                        dstRow[col * 4 + 0] = h264ClampByte((yVal + 541 * d + 128) >> 8);           /* B */
+                        dstRow[col * 4 + 1] = h264ClampByte((yVal - 55 * d - 136 * e + 128) >> 8);  /* G */
+                        dstRow[col * 4 + 2] = h264ClampByte((yVal + 459 * e + 128) >> 8);           /* R */
+                        dstRow[col * 4 + 3] = 255;                                                   /* A */
+                    }
+                } else {
+                    const uint8_t *uvRow = uvPlane + (size_t) uvRowIdx * (size_t) uvStride;
+                    for (int32_t col = 0; col < copyW; ++col) {
+                        int32_t sx = srcX0 + col;
+                        int32_t uvOff = (sx & ~1);
+                        int yVal = 298 * ((int) yRow[col] - 16);
+                        int d = (int) uvRow[uvOff] - 128;
+                        int e = (int) uvRow[uvOff + 1] - 128;
+
+                        /* BT.709 limited-range YUV -> BGRA */
+                        dstRow[col * 4 + 0] = h264ClampByte((yVal + 541 * d + 128) >> 8);           /* B */
+                        dstRow[col * 4 + 1] = h264ClampByte((yVal - 55 * d - 136 * e + 128) >> 8);  /* G */
+                        dstRow[col * 4 + 2] = h264ClampByte((yVal + 459 * e + 128) >> 8);           /* R */
+                        dstRow[col * 4 + 3] = 255;                                                   /* A */
+                    }
+                }
+            }
+        }
+    }
+    UNLOCK(ex->mutex);
+}
+
+static bool h264DrainOutput(rfbClient *client, H264Context *ctx, int64_t waitUs) {
+    bool gotFrame = false;
+    AMediaCodecBufferInfo info;
+
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        int64_t timeout = (attempt == 0 && !gotFrame) ? waitUs : 0;
+        ssize_t outIdx = AMediaCodec_dequeueOutputBuffer(ctx->codec, &info, timeout);
+
+        if (outIdx >= 0) {
+            size_t outSize = 0;
+            uint8_t *outBuf = AMediaCodec_getOutputBuffer(ctx->codec, (size_t) outIdx, &outSize);
+            if (outBuf && info.size > 0 && (size_t) info.offset + (size_t) info.size <= outSize) {
+                h264BlitYuvToBgra(client, ctx, outBuf + info.offset, (size_t) info.size);
+                gotFrame = true;
+            }
+            AMediaCodec_releaseOutputBuffer(ctx->codec, (size_t) outIdx, false);
+        } else if (outIdx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+            AMediaFormat *newFmt = AMediaCodec_getOutputFormat(ctx->codec);
+            if (newFmt) {
+                h264UpdateOutputFormat(ctx, newFmt);
+                AMediaFormat_delete(newFmt);
+            }
+        } else if (outIdx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+            continue;
+        } else {
+            break;
+        }
+    }
+
+    return gotFrame;
+}
+
+static bool h264DecodePacket(rfbClient *client, H264Context *ctx, const uint8_t *data, size_t len) {
+    if (!ctx || !ctx->codec || !data || len == 0) return false;
+
+    size_t offset = 0;
+    while (offset < len) {
+        ssize_t inIdx = AMediaCodec_dequeueInputBuffer(ctx->codec, 20000);
+        if (inIdx < 0) {
+            /* Drain pending output to avoid pipeline stall and retry */
+            h264DrainOutput(client, ctx, 10000);
+            inIdx = AMediaCodec_dequeueInputBuffer(ctx->codec, 50000);
+            if (inIdx < 0) {
+                log_error("OpenH264: dequeueInputBuffer timed out (%zd)", inIdx);
+                return false;
+            }
+        }
+
+        size_t inBufSize = 0;
+        uint8_t *inBuf = AMediaCodec_getInputBuffer(ctx->codec, (size_t) inIdx, &inBufSize);
+        if (!inBuf || inBufSize == 0) {
+            log_error("OpenH264: getInputBuffer returned null");
+            return false;
+        }
+
+        size_t chunk = len - offset;
+        if (chunk > inBufSize) chunk = inBufSize;
+        memcpy(inBuf, data + offset, chunk);
+        offset += chunk;
+
+        ctx->ptsUs += 16667;
+        media_status_t st = AMediaCodec_queueInputBuffer(ctx->codec, (size_t) inIdx, 0, chunk,
+                                                         (uint64_t) ctx->ptsUs, 0);
+        if (st != AMEDIA_OK) {
+            log_error("OpenH264: queueInputBuffer failed (%d)", (int) st);
+            return false;
+        }
+    }
+
+    /* Wait up to 40ms for decoded output (zero-latency on hardware decoders) */
+    h264DrainOutput(client, ctx, 40000);
+    return true;
+}
+
+/**
+ * LibVNCClient extension callback for RFB Open H.264 (encoding 50).
+ */
+static rfbBool handleOpenH264Encoding(rfbClient *client, rfbFramebufferUpdateRectHeader *rect) {
+    if (rect->encoding != RFB_ENCODING_OPEN_H264) {
+        return FALSE;
+    }
+
+    uint32_t rawHdr[2];
+    if (!ReadFromRFBServer(client, (char *) rawHdr, sizeof(rawHdr))) {
+        log_error("OpenH264: Failed reading 8-byte header");
+        return FALSE;
+    }
+
+    uint32_t length = rfbClientSwap32IfLE(rawHdr[0]);
+    uint32_t flags = rfbClientSwap32IfLE(rawHdr[1]);
+
+    if (length > OPEN_H264_MAX_PAYLOAD_BYTES) {
+        log_error("OpenH264: Payload too large (%u bytes)", length);
+        return FALSE;
+    }
+
+    H264State *state = h264GetOrCreateState(client);
+    if (!state) {
+        log_error("OpenH264: Failed allocating H264State");
+        return FALSE;
+    }
+
+    if (length > 0) {
+        if (length > state->rxCap) {
+            auto newBuf = (uint8_t *) realloc(state->rxBuf, length);
+            if (!newBuf) {
+                log_error("OpenH264: Failed allocating %u bytes rx buffer", length);
+                return FALSE;
+            }
+            state->rxBuf = newBuf;
+            state->rxCap = length;
+        }
+        if (!ReadFromRFBServer(client, (char *) state->rxBuf, length)) {
+            log_error("OpenH264: Failed reading %u-byte payload", length);
+            return FALSE;
+        }
+    }
+
+    /*
+     * Reset handling:
+     * - Standard RFB Open H.264 spec: bit 0 (0x01) = reset context, bit 1 (0x02) = reset all contexts
+     * - neatvnc quirk: sends length=0, flags=1 for full reset of all contexts
+     */
+    if (length == 0) {
+        if (flags != 0) {
+            log_info("OpenH264: Resetting all contexts (length=0, flags=0x%x)", flags);
+            h264DestroyAllContexts(state);
+        }
+        return TRUE;
+    }
+
+    if (flags & 0x02) {
+        log_info("OpenH264: Resetting all contexts (flags=0x%x)", flags);
+        h264DestroyAllContexts(state);
+    }
+
+    if (rect->r.w == 0 || rect->r.h == 0) {
+        return TRUE;
+    }
+
+    bool resetCtx = (flags & 0x01) != 0;
+    H264Context *ctx = h264GetContext(state, rect->r.x, rect->r.y, rect->r.w, rect->r.h,
+                                      resetCtx, state->rxBuf, length);
+    if (!ctx) {
+        log_error("OpenH264: Unable to initialize decoder for rect (%u,%u %ux%u)",
+                  rect->r.x, rect->r.y, rect->r.w, rect->r.h);
+        /* Still return TRUE so we stay in sync on the RFB TCP stream */
+        return TRUE;
+    }
+
+    if (!h264DecodePacket(client, ctx, state->rxBuf, length)) {
+        /* Try recreating decoder once on transient codec error */
+        log_error("OpenH264: Decode failed, resetting context for next keyframe");
+        h264GetContext(state, rect->r.x, rect->r.y, rect->r.w, rect->r.h, true, state->rxBuf, length);
+    }
+
+    return TRUE;
+}
+
+/**
+ * Send SetEncodings placing Open H.264 (50) FIRST so servers like neatvnc/wayvnc
+ * prioritize hardware H.264 over Tight/ZRLE, while keeping all standard fallbacks
+ * for servers that do not support Open H.264.
+ */
+static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
+    if (!client) return FALSE;
+
+    union {
+        char bytes[sz_rfbSetEncodingsMsg + 64 * 4];
+        rfbSetEncodingsMsg msg;
+    } buf;
+
+    rfbSetEncodingsMsg *se = &buf.msg;
+    auto encs = (uint32_t *) (&buf.bytes[sz_rfbSetEncodingsMsg]);
+
+    se->type = rfbSetEncodings;
+    se->pad = 0;
+    uint16_t n = 0;
+
+    auto addEnc = [&](int32_t enc) {
+        if (n < 64) {
+            encs[n++] = rfbClientSwap32IfLE((uint32_t) enc);
+        }
+    };
+
+    /* 1. Prefer Open H.264 first */
+    addEnc(RFB_ENCODING_OPEN_H264);
+
+    /* 2. Standard fallback encodings (same order as libvncclient) */
+    addEnc(rfbEncodingCopyRect);
+    addEnc(rfbEncodingTight);
+    addEnc(rfbEncodingHextile);
+    addEnc(rfbEncodingZlib);
+    addEnc(rfbEncodingZRLE);
+    addEnc(rfbEncodingZYWRLE);
+    addEnc(rfbEncodingUltra);
+    addEnc(rfbEncodingUltraZip);
+    addEnc(rfbEncodingCoRRE);
+    addEnc(rfbEncodingRRE);
+    addEnc(rfbEncodingRaw);
+
+    /* 3. Compression & quality levels */
+    if (client->appData.compressLevel >= 0 && client->appData.compressLevel <= 9) {
+        addEnc(rfbEncodingCompressLevel0 + client->appData.compressLevel);
+    } else {
+        addEnc(rfbEncodingCompressLevel1);
+    }
+    if (client->appData.enableJPEG) {
+        int q = client->appData.qualityLevel;
+        if (q < 0 || q > 9) q = 5;
+        addEnc(rfbEncodingQualityLevel0 + q);
+    }
+
+    /* 4. Pseudo-encodings matching libvncclient's SetFormatAndEncodings */
+    if (client->appData.useRemoteCursor) {
+        addEnc(rfbEncodingXCursor);
+        addEnc(rfbEncodingRichCursor);
+        addEnc(rfbEncodingPointerPos);
+    }
+    addEnc(rfbEncodingKeyboardLedState);
+    if (client->canHandleNewFBSize) {
+        addEnc(rfbEncodingNewFBSize);
+    }
+    addEnc(rfbEncodingExtDesktopSize);
+    addEnc(rfbEncodingLastRect);
+    addEnc(rfbEncodingSupportedMessages);
+    addEnc(rfbEncodingSupportedEncodings);
+    addEnc(rfbEncodingServerIdentity);
+    addEnc(rfbEncodingXvp);
+    addEnc(rfbEncodingQemuExtendedKeyEvent);
+    if (client->GotXCutTextUTF8) {
+        addEnc(rfbEncodingExtendedClipboard);
+    }
+
+    size_t msgLen = sz_rfbSetEncodingsMsg + (size_t) n * 4;
+    se->nEncodings = rfbClientSwap16IfLE(n);
+
+    log_info("OpenH264: Sending SetEncodings with Open H.264 (50) prioritized (%u encodings)", n);
+    return WriteToRFBServer(client, buf.bytes, (unsigned int) msgLen);
+}
+
+static int openH264Encodings[] = { RFB_ENCODING_OPEN_H264, 0 };
+
+static rfbClientProtocolExtension openH264ProtocolExtension = {
+    openH264Encodings,
+    handleOpenH264Encoding,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr
+};
+
+static void registerOpenH264Extension() {
+    static bool registered = false;
+    if (!registered) {
+        rfbClientRegisterExtension(&openH264ProtocolExtension);
+        registered = true;
+        log_info("OpenH264: Registered RFB encoding %d extension", RFB_ENCODING_OPEN_H264);
+    }
+}
+
+#endif // AVNC_H264EXTENSION_H

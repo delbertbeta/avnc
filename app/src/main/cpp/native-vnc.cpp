@@ -12,6 +12,7 @@
 
 #include "ClientEx.h"
 #include "Utility.h"
+#include "H264Extension.h"
 
 
 /******************************************************************************
@@ -79,6 +80,7 @@ Java_com_gaurav_avnc_vnc_VncClient_initLibrary(JNIEnv *env, jclass clazz) {
 
     rfbClientLog = &log_info;
     rfbClientErr = &log_error;
+    registerOpenH264Extension();
 }
 
 
@@ -227,6 +229,8 @@ static rfbBool onMallocFrameBuffer(rfbClient *client) {
     auto allocSize = (size_t) requestedSize;
     auto ex = getClientExtension(client);
 
+    resetH264State(client);
+
     LOCK(ex->mutex);
     {
 
@@ -371,6 +375,9 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeInit(JNIEnv *env, jobject /*thiz*/, jlo
     client->serverPort = port < 100 ? port + 5900 : port;
 
     if (rfbClientConnect(client) && rfbClientInitialise(client)) {
+        if (!client->appData.encodingsString) {
+            sendOpenH264PreferredEncodings(client);
+        }
         return JNI_TRUE;
     }
 
@@ -391,6 +398,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeCleanup(JNIEnv *env, jobject /*thiz*/,
     auto managedClient = getManagedClient(client);
     env->DeleteGlobalRef(managedClient);
 
+    freeH264State(client);
     freeClientExtension(client);
     rfbClientCleanup(client);
 }

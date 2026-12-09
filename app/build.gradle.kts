@@ -48,7 +48,7 @@ android {
 
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = " (debug)"
+            versionNameSuffix = " (debug+h264)"
         }
 
         release {
