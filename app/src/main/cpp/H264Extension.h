@@ -22,16 +22,17 @@
 #include "ClientEx.h"
 #include "Utility.h"
 
-#define RFB_ENCODING_OPEN_H264        50
-#define RFB_ENCODING_OPEN_AV1         51
-#define RFB_ENCODING_OPEN_OPUS        (-351)
-#define RFB_ENCODING_WAYVNC_PRIVACY   (-352)
-#define RFB_SERVER_MSG_OPEN_OPUS      180
-#define OPEN_OPUS_MAX_PACKET_BYTES    4096
-#define OPEN_H264_MAX_CONTEXTS        64
-#define OPEN_H264_MAX_PAYLOAD_BYTES   (32 * 1024 * 1024)
+#define RFB_ENCODING_OPEN_H264            50
+#define RFB_ENCODING_OPEN_AV1             51
+#define RFB_ENCODING_OPEN_OPUS            (-351)
+#define RFB_ENCODING_WAYVNC_PRIVACY       (-352)
+#define RFB_ENCODING_OPEN_OPUS_MUTE_HOST  (-353)
+#define RFB_SERVER_MSG_OPEN_OPUS          180
+#define OPEN_OPUS_MAX_PACKET_BYTES        4096
+#define OPEN_H264_MAX_CONTEXTS            64
+#define OPEN_H264_MAX_PAYLOAD_BYTES       (32 * 1024 * 1024)
 
-static void avncOnAudioPacket(rfbClient *client, const uint8_t *data, size_t len);
+#include "AudioExtension.h"
 
 /* Android MediaCodec color format constants (API 21+) */
 #define AVNC_COLOR_YUV420_PLANAR           19          /* I420 */
@@ -711,7 +712,7 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
 
     auto ex = getClientExtension(client);
     bool useRaw = (ex && ex->useRawEncoding);
-    bool wantAudio = (ex && ex->enableAudio);
+    int audioMode = ex ? ex->audioMode : 0;
     bool wantPrivacy = (ex && ex->privacyMode);
 
     /* 1. Prefer Open AV1 (51) -> Open H.264 (50), unless Raw was explicitly selected */
@@ -771,7 +772,9 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     if (client->GotXCutTextUTF8) {
         addEnc(rfbEncodingExtendedClipboard);
     }
-    if (wantAudio) {
+    if (audioMode == 1) {
+        addEnc(RFB_ENCODING_OPEN_OPUS_MUTE_HOST);
+    } else if (audioMode == 2) {
         addEnc(RFB_ENCODING_OPEN_OPUS);
     }
     if (wantPrivacy) {
@@ -781,9 +784,9 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     size_t msgLen = sz_rfbSetEncodingsMsg + (size_t) n * 4;
     se->nEncodings = rfbClientSwap16IfLE(n);
 
-    log_info("OpenVideo: Sending SetEncodings (%s, audio=%d, privacy=%d, %u encodings)",
+    log_info("OpenVideo: Sending SetEncodings (%s, audioMode=%d, privacy=%d, %u encodings)",
              useRaw ? "Raw" : (wantAv1 ? "Open AV1 (51) -> Open H.264 (50)" : "Open H.264 (50)"),
-             wantAudio ? 1 : 0, wantPrivacy ? 1 : 0, n);
+             audioMode, wantPrivacy ? 1 : 0, n);
     return WriteToRFBServer(client, buf.bytes, (unsigned int) msgLen);
 }
 
@@ -814,7 +817,7 @@ static rfbBool handleOpenAudioMessage(rfbClient *client, rfbServerToClientMsg *m
     }
 
     if (flags == 0x01) {
-        avncOnAudioPacket(client, opusBuf, payloadLen);
+        audioHandleOpusPacket(client, opusBuf, payloadLen);
     }
     return TRUE;
 }

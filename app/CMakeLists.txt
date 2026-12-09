@@ -71,7 +71,8 @@ set(AVNC_NATIVE_SOURCE src/main/cpp/native-vnc.cpp)
 add_library(native-vnc SHARED ${AVNC_NATIVE_SOURCE})
 target_compile_options(native-vnc PRIVATE -O3)
 
-target_link_libraries(native-vnc vncclient)
+find_package(Opus CONFIG REQUIRED)
+target_link_libraries(native-vnc vncclient Opus::opus)
 
 
 # Link NDK libraries

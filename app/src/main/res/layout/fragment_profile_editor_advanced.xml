@@ -233,16 +233,6 @@
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintTop_toBottomOf="@id/button_up_delay" />
 
-                    <!--Audio forwarding (Opus)-->
-                    <CheckBox
-                        android:id="@+id/enable_audio"
-                        style="@style/FormField.CheckBox"
-                        android:checked="@={viewModel.profile.fEnableAudio}"
-                        android:text="@string/title_enable_audio"
-                        app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/resize_remote_desktop" />
-
                     <!--Privacy blackout mode-->
                     <CheckBox
                         android:id="@+id/privacy_mode"
@@ -251,7 +241,33 @@
                         android:text="@string/title_privacy_mode"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/enable_audio" />
+                        app:layout_constraintTop_toBottomOf="@id/resize_remote_desktop" />
+
+                    <!--Audio forwarding mode-->
+                    <TextView
+                        android:id="@+id/audio_mode_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="48dp"
+                        android:labelFor="@id/audio_mode"
+                        android:text="@string/title_audio_forwarding"
+                        app:layout_constraintBottom_toBottomOf="@id/audio_mode"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="@id/audio_mode" />
+
+                    <com.gaurav.avnc.util.SpinnerEx
+                        android:id="@+id/audio_mode"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/margin_large"
+                        android:minHeight="@dimen/action_btn_size"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toEndOf="@id/audio_mode_label"
+                        app:layout_constraintTop_toBottomOf="@id/privacy_mode"
+                        app:value="@={viewModel.profile.audioMode}"
+                        app:valueLabels="@{ @stringArray/profile_editor_audio_mode_labels }"
+                        app:values="@{ @stringArray/profile_editor_audio_mode_values }"
+                        tools:entries="@array/dummy_array" />
 
                     <!--Image Quality-->
                     <TextView
@@ -277,7 +293,7 @@
                         android:progress="@={viewModel.profile.imageQuality}"
                         app:layout_constraintEnd_toStartOf="@id/raw_encoding"
                         app:layout_constraintStart_toEndOf="@id/image_quality_label"
-                        app:layout_constraintTop_toBottomOf="@id/privacy_mode" />
+                        app:layout_constraintTop_toBottomOf="@id/audio_mode" />
 
                     <CheckBox
                         android:id="@+id/raw_encoding"

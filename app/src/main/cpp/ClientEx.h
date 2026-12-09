@@ -13,6 +13,7 @@
 #include "Cursor.h"
 
 struct H264State;
+struct AudioState;
 
 /**
  * We attach some additional data to every rfbClient.
@@ -35,11 +36,15 @@ struct ClientEx {
     // Open H.264 decoder state (managed by H264Extension.h)
     H264State *h264;
 
+    // Native Opus + AAudio state (managed by AudioExtension.h)
+    AudioState *audio;
+
     // Whether user explicitly requested Raw encoding
     bool useRawEncoding;
 
     // Optional extensions configured per ServerProfile
-    bool enableAudio;
+    // audioMode: 0 = off, 1 = client_only (mute host), 2 = both
+    int audioMode;
     bool privacyMode;
 
     // Protects modification to framebuffer & cursor
@@ -79,8 +84,9 @@ ClientEx *assignClientExtension(rfbClient *client) {
         INIT_MUTEX(ex->mutex);
         ex->cursor = nullptr;
         ex->h264 = nullptr;
+        ex->audio = nullptr;
         ex->useRawEncoding = false;
-        ex->enableAudio = false;
+        ex->audioMode = 0;
         ex->privacyMode = false;
         setClientExtension(client, ex);
     }

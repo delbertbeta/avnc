@@ -204,13 +204,19 @@ data class ServerProfile(
         const val VIEW_MODE_NO_INPUT = 1
         const val VIEW_MODE_NO_VIDEO = 2
 
+        // Audio forwarding modes
+        const val AUDIO_MODE_OFF = 0
+        const val AUDIO_MODE_CLIENT_ONLY = 1
+        const val AUDIO_MODE_BOTH = 2
+
         // Flag masks
         // private const val FLAG_LEGACY_KEYSYM = 0x01L
         private const val FLAG_BUTTON_UP_DELAY = 0x02L
         private const val FLAG_ZOOM_LOCKED = 0x04L
         const val FLAG_CONNECT_ON_APP_START = 0x08L
-        const val FLAG_ENABLE_AUDIO = 0x10L
+        private const val FLAG_AUDIO_BIT0 = 0x10L
         const val FLAG_PRIVACY_MODE = 0x20L
+        private const val FLAG_AUDIO_BIT1 = 0x40L
     }
 
     /**
@@ -243,10 +249,22 @@ data class ServerProfile(
     var fConnectOnAppStart by Flag(FLAG_CONNECT_ON_APP_START)
 
     /**
-     * Request Open Opus audio forwarding (RFB pseudo-encoding -351) from host.
+     * Audio forwarding mode stored in 2 bits of [flags]:
+     * 0 = off, 1 = client only (mute host), 2 = both devices.
      */
     @IgnoredOnParcel
-    var fEnableAudio by Flag(FLAG_ENABLE_AUDIO)
+    var audioMode: Int
+        get() {
+            val b0 = if ((flags and FLAG_AUDIO_BIT0) != 0L) 1 else 0
+            val b1 = if ((flags and FLAG_AUDIO_BIT1) != 0L) 2 else 0
+            val v = b0 or b1
+            return if (v in 0..2) v else AUDIO_MODE_OFF
+        }
+        set(value) {
+            flags = flags and (FLAG_AUDIO_BIT0 or FLAG_AUDIO_BIT1).inv()
+            if ((value and 1) != 0) flags = flags or FLAG_AUDIO_BIT0
+            if ((value and 2) != 0) flags = flags or FLAG_AUDIO_BIT1
+        }
 
     /**
      * Request host privacy blackout mode (RFB pseudo-encoding -352) while connected.

@@ -221,6 +221,18 @@
     </string-array>
 
 
+    <!--Values for audio forwarding mode-->
+    <string-array name="profile_editor_audio_mode_labels">
+        <item>@string/title_audio_mode_off</item>
+        <item>@string/title_audio_mode_client_only</item>
+        <item>@string/title_audio_mode_both</item>
+    </string-array>
+    <string-array name="profile_editor_audio_mode_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+
     <!--Dummy string array used for testing-->
     <string-array name="dummy_array">
         <item>Item 1</item>

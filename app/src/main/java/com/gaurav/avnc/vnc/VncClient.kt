@@ -120,25 +120,17 @@ class VncClient(private val observer: Observer) {
     @Volatile
     private var lastCutText: String? = null
 
-    private var audioPlayer: OpusAudioPlayer? = null
-
     /**
      * Setup different properties for this client.
      *
      * @param securityType RFB security type to use.
      */
     fun configure(securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean,
-                  enableAudio: Boolean = false, privacyMode: Boolean = false) {
+                  audioMode: Int = 0, privacyMode: Boolean = false) {
         stateLock.read {
             if (!connected && !destroyed) {
-                if (enableAudio) {
-                    if (audioPlayer == null) {
-                        audioPlayer = OpusAudioPlayer()
-                    }
-                    audioPlayer?.start()
-                }
                 nativeConfigure(nativePtr, securityType, useLocalCursor, imageQuality, useRawEncoding,
-                                enableAudio, privacyMode)
+                                audioMode, privacyMode)
             }
         }
     }
@@ -308,8 +300,6 @@ class VncClient(private val observer: Observer) {
      * DO NOT use this client after [cleanup].
      */
     fun cleanup() {
-        audioPlayer?.stop()
-        audioPlayer = null
         stateLock.write {
             if (!destroyed) {
                 nativeCleanup(nativePtr)
@@ -357,7 +347,7 @@ class VncClient(private val observer: Observer) {
     }
 
     private external fun nativeClientCreate(): Long
-    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, enableAudio: Boolean, privacyMode: Boolean)
+    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean)
     private external fun nativeInit(clientPtr: Long, host: String, port: Int): Boolean
     private external fun nativeSetDest(clientPtr: Long, host: String, port: Int)
     private external fun nativeProcessServerMessage(clientPtr: Long): Boolean
@@ -411,11 +401,6 @@ class VncClient(private val observer: Observer) {
 
     @Keep
     private fun cbBell() = observer.onBell()
-
-    @Keep
-    private fun cbAudioPacket(packet: ByteArray) {
-        audioPlayer?.submitPacket(packet)
-    }
 
     @Keep
     private fun cbHandleCursorPos(x: Int, y: Int) {

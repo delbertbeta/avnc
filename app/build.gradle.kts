@@ -61,7 +61,7 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".ci"
-            versionNameSuffix = " (AV1+Opus)"
+            versionNameSuffix = "-av1"
         }
     }
 

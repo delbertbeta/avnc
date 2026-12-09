@@ -23,7 +23,6 @@ struct JniContext {
     JavaVM *vm;                     //JVM Instance
     jclass managedCls;              //Managed `VncClient` class
     jmethodID cbFramebufferUpdated; //Cached reference to managed callback
-    jmethodID cbAudioPacket;        //Cached reference to audio packet callback
 
     [[nodiscard]]
     JNIEnv *getEnvUnchecked() const {
@@ -77,7 +76,6 @@ Java_com_gaurav_avnc_vnc_VncClient_initLibrary(JNIEnv *env, jclass clazz) {
 
     context.managedCls = (jclass) env->NewGlobalRef(clazz);
     context.cbFramebufferUpdated = env->GetMethodID(context.managedCls, "cbFinishedFrameBufferUpdate", "()V");
-    context.cbAudioPacket = env->GetMethodID(context.managedCls, "cbAudioPacket", "([B)V");
     //TODO: Cache more method IDs so we don't have to repeatedly search them
 
     rfbClientLog = &log_info;
@@ -155,21 +153,6 @@ static rfbBool onVerifyServerCertificate(rfbClient *client, const unsigned char 
     auto result = env->CallBooleanMethod(obj, mid, bytes);
     env->DeleteLocalRef(bytes);
     return result ? TRUE : FALSE;
-}
-
-static void avncOnAudioPacket(rfbClient *client, const uint8_t *data, size_t len) {
-    if (!client || !data || len == 0 || !context.cbAudioPacket) return;
-
-    auto obj = getManagedClient(client);
-    auto env = context.getEnvUnchecked();
-    if (!obj || !env) return;
-
-    jbyteArray bytes = env->NewByteArray((jsize) len);
-    if (!bytes) return;
-
-    env->SetByteArrayRegion(bytes, 0, (jsize) len, reinterpret_cast<const jbyte *>(data));
-    env->CallVoidMethod(obj, context.cbAudioPacket, bytes);
-    env->DeleteLocalRef(bytes);
 }
 
 static void onBell(rfbClient *client) {
@@ -343,7 +326,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*thiz*/, jlong client_ptr,
                                                    jint securityType, jboolean use_local_cursor, jint image_quality,
-                                                   jboolean use_raw_encoding, jboolean enable_audio,
+                                                   jboolean use_raw_encoding, jint audio_mode,
                                                    jboolean privacy_mode) {
     auto client = (rfbClient *) client_ptr;
 
@@ -362,7 +345,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
     auto ex = getClientExtension(client);
     if (ex) {
         ex->useRawEncoding = (use_raw_encoding == JNI_TRUE);
-        ex->enableAudio = (enable_audio == JNI_TRUE);
+        ex->audioMode = audio_mode;
         ex->privacyMode = (privacy_mode == JNI_TRUE);
     }
     if (use_raw_encoding)
@@ -400,7 +383,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeInit(JNIEnv *env, jobject /*thiz*/, jlo
 
     if (rfbClientConnect(client) && rfbClientInitialise(client)) {
         auto ex = getClientExtension(client);
-        if (!ex || !ex->useRawEncoding || ex->enableAudio || ex->privacyMode) {
+        if (!ex || !ex->useRawEncoding || ex->audioMode != 0 || ex->privacyMode) {
             sendOpenH264PreferredEncodings(client);
         }
         return JNI_TRUE;
@@ -423,6 +406,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeCleanup(JNIEnv *env, jobject /*thiz*/,
     auto managedClient = getManagedClient(client);
     env->DeleteGlobalRef(managedClient);
 
+    freeAudioState(client);
     freeH264State(client);
     freeClientExtension(client);
     rfbClientCleanup(client);
