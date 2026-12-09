@@ -9,6 +9,7 @@
 package com.gaurav.avnc.ui.vnc.input
 
 import android.graphics.PointF
+import android.view.MotionEvent
 import com.gaurav.avnc.session.Messenger
 import com.gaurav.avnc.ui.vnc.VncActivity
 import com.gaurav.avnc.viewmodel.VncViewModel
@@ -66,7 +67,7 @@ class Dispatcher(private val activity: VncActivity) {
 
     private inner class Config {
         val gestureStyle = viewModel.activeGestureStyle.value ?: gesturePref.style
-        val defaultMode = if (gestureStyle == "touchscreen") directMode else relativeMode
+        val defaultMode = if (gestureStyle == "touchscreen" || gestureStyle == "native_touch") directMode else relativeMode
 
         val tap1Action = selectPointAction(gesturePref.tap1)
         val tap2Action = selectPointAction(gesturePref.tap2)
@@ -177,6 +178,128 @@ class Dispatcher(private val activity: VncActivity) {
 
     fun onXKey(keySym: Int, xtCode: Int, isDown: Boolean): Boolean {
         return viewModel.messenger?.sendKey(keySym, xtCode, isDown) ?: false
+    }
+
+    /**************************************************************************
+     * Native multi-touch passthrough (RFB msg 181 -> host uinput touchscreen)
+     **************************************************************************/
+    private val touchSlots = IntArray(10) { -1 }
+
+    fun isNativeTouchActive(): Boolean {
+        return config.gestureStyle == "native_touch" &&
+               viewModel.client?.isNativeTouchSupported() == true
+    }
+
+    private fun allocateTouchSlot(pointerId: Int): Int {
+        for (i in touchSlots.indices) {
+            if (touchSlots[i] == pointerId) return i
+        }
+        for (i in touchSlots.indices) {
+            if (touchSlots[i] == -1) {
+                touchSlots[i] = pointerId
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun findTouchSlot(pointerId: Int): Int {
+        for (i in touchSlots.indices) {
+            if (touchSlots[i] == pointerId) return i
+        }
+        return -1
+    }
+
+    private fun releaseTouchSlot(slot: Int) {
+        if (slot in touchSlots.indices) touchSlots[slot] = -1
+    }
+
+    private fun toNormalizedFb(x: Float, y: Float): Pair<Int, Int>? {
+        val fs = viewModel.frameState
+        if (fs.fbWidth < 1f || fs.fbHeight < 1f) return null
+        val fb = fs.toFbUnchecked(PointF(x, y))
+        val nx = ((fb.x / fs.fbWidth).coerceIn(0f, 1f) * 65535f).toInt().coerceIn(0, 65535)
+        val ny = ((fb.y / fs.fbHeight).coerceIn(0f, 1f) * 65535f).toInt().coerceIn(0, 65535)
+        return nx to ny
+    }
+
+    private fun appendTouchRec(buf: ByteArray, offset: Int, action: Int, slot: Int, x: Int, y: Int) {
+        buf[offset] = 181.toByte()
+        buf[offset + 1] = action.toByte()
+        buf[offset + 2] = slot.toByte()
+        buf[offset + 3] = 0
+        buf[offset + 4] = ((x ushr 8) and 0xFF).toByte()
+        buf[offset + 5] = (x and 0xFF).toByte()
+        buf[offset + 6] = ((y ushr 8) and 0xFF).toByte()
+        buf[offset + 7] = (y and 0xFF).toByte()
+    }
+
+    fun onNativeTouchEvent(event: MotionEvent): Boolean {
+        val messenger = viewModel.messenger ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val idx = event.actionIndex
+                val pid = event.getPointerId(idx)
+                val slot = allocateTouchSlot(pid)
+                if (slot < 0) return true
+                val (nx, ny) = toNormalizedFb(event.getX(idx), event.getY(idx)) ?: return true
+                val pkt = ByteArray(16)
+                appendTouchRec(pkt, 0, 0 /* DOWN */, slot, nx, ny)
+                appendTouchRec(pkt, 8, 4 /* FRAME */, 0, 0, 0)
+                messenger.sendTouchBatch(pkt)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val count = event.pointerCount
+                val pkt = ByteArray((count + 1) * 8)
+                var off = 0
+                for (i in 0 until count) {
+                    val pid = event.getPointerId(i)
+                    var slot = findTouchSlot(pid)
+                    val action = if (slot < 0) {
+                        slot = allocateTouchSlot(pid)
+                        0 /* DOWN */
+                    } else {
+                        1 /* MOVE */
+                    }
+                    if (slot < 0) continue
+                    val (nx, ny) = toNormalizedFb(event.getX(i), event.getY(i)) ?: continue
+                    appendTouchRec(pkt, off, action, slot, nx, ny)
+                    off += 8
+                }
+                if (off > 0) {
+                    appendTouchRec(pkt, off, 4 /* FRAME */, 0, 0, 0)
+                    off += 8
+                    messenger.sendTouchBatch(if (off == pkt.size) pkt else pkt.copyOf(off))
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_UP -> {
+                val idx = event.actionIndex
+                val pid = event.getPointerId(idx)
+                val slot = findTouchSlot(pid)
+                if (slot >= 0) {
+                    releaseTouchSlot(slot)
+                    val pkt = ByteArray(16)
+                    appendTouchRec(pkt, 0, 2 /* UP */, slot, 0, 0)
+                    appendTouchRec(pkt, 8, 4 /* FRAME */, 0, 0, 0)
+                    messenger.sendTouchBatch(pkt)
+                }
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    touchSlots.fill(-1)
+                }
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                touchSlots.fill(-1)
+                val pkt = ByteArray(8)
+                appendTouchRec(pkt, 0, 3 /* CANCEL */, 0, 0, 0)
+                messenger.sendTouchBatch(pkt)
+            }
+        }
+        return true
     }
 
     /**************************************************************************

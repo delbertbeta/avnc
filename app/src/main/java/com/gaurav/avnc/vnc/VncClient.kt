@@ -127,11 +127,13 @@ class VncClient(private val observer: Observer) {
      */
     fun configure(securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean,
                   audioMode: Int = 0, privacyMode: Boolean = false,
-                  privacyWidth: Int = 0, privacyHeight: Int = 0, privacyScalePct: Int = 100) {
+                  privacyWidth: Int = 0, privacyHeight: Int = 0, privacyScalePct: Int = 100,
+                  enableTouch: Boolean = false) {
         stateLock.read {
             if (!connected && !destroyed) {
                 nativeConfigure(nativePtr, securityType, useLocalCursor, imageQuality, useRawEncoding,
-                                audioMode, privacyMode, privacyWidth, privacyHeight, privacyScalePct)
+                                audioMode, privacyMode, privacyWidth, privacyHeight, privacyScalePct,
+                                enableTouch)
             }
         }
     }
@@ -281,6 +283,16 @@ class VncClient(private val observer: Observer) {
     }
 
 
+    fun isNativeTouchSupported(): Boolean {
+        var supported = false
+        ifConnected { supported = nativeIsNativeTouchSupported(nativePtr) }
+        return supported
+    }
+
+    fun sendTouchBatch(bytes: ByteArray) = ifConnectedAndInteractive {
+        nativeSendTouchBatch(nativePtr, bytes)
+    }
+
     /**
      * Puts framebuffer contents in currently active OpenGL texture.
      * Must be called from an OpenGL ES context (i.e. from renderer thread).
@@ -348,7 +360,9 @@ class VncClient(private val observer: Observer) {
     }
 
     private external fun nativeClientCreate(): Long
-    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean, privacyWidth: Int, privacyHeight: Int, privacyScalePct: Int)
+    private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean, privacyWidth: Int, privacyHeight: Int, privacyScalePct: Int, enableTouch: Boolean)
+    private external fun nativeIsNativeTouchSupported(clientPtr: Long): Boolean
+    private external fun nativeSendTouchBatch(clientPtr: Long, bytes: ByteArray): Boolean
     private external fun nativeInit(clientPtr: Long, host: String, port: Int): Boolean
     private external fun nativeSetDest(clientPtr: Long, host: String, port: Int)
     private external fun nativeProcessServerMessage(clientPtr: Long): Boolean

@@ -206,7 +206,8 @@ class LayoutManager(private val activity: VncActivity) {
         // But in landscape mode, when touchpad gesture style is active, they cause unnecessary
         // frame movement when pointer moves around. So insets are restricted to following cases:
         return rootView.width < rootView.height || // portrait mode
-               viewModel.activeGestureStyle.value == "touchscreen"
+               viewModel.activeGestureStyle.value == "touchscreen" ||
+               viewModel.activeGestureStyle.value == "native_touch"
     }
 
     private fun updateVirtualKeyInsets(vkRoot: View) {

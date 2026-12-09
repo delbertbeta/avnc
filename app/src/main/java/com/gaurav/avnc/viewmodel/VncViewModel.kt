@@ -116,7 +116,11 @@ class VncViewModel(app: Application) : BaseViewModel(app) {
 
     var client: VncClient? = null
 
-    private val session = RemoteSession(RemoteSessionObserver(), getDevicePhysicalScreenSize())
+    private val session = RemoteSession(
+            RemoteSessionObserver(),
+            getDevicePhysicalScreenSize(),
+            pref.input.gesture.style
+    )
 
     private fun getDevicePhysicalScreenSize(): Pair<Int, Int> {
         val wm = app.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager

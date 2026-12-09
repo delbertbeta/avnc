@@ -84,6 +84,10 @@ class Messenger(private val client: VncClient) {
         return execute { client.sendKeyEvent(keySym, xtCode, isDown) }
     }
 
+    fun sendTouchBatch(bytes: ByteArray): Boolean {
+        return execute { client.sendTouchBatch(bytes) }
+    }
+
     fun insertButtonUpDelay() {
         execute { runCatching { Thread.sleep(200) } }
     }

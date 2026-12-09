@@ -249,4 +249,6 @@
     <string name="title_privacy_res_custom">自定义</string>
     <string name="hint_privacy_width">宽度</string>
     <string name="hint_privacy_height">高度</string>
+    <string name="pref_gesture_style_native_touch">原生触屏</string>
+    <string name="pref_gesture_style_native_touch_summary">向受控端发送原生多点触控事件</string>
 </resources>

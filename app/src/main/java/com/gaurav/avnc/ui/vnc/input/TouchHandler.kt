@@ -44,9 +44,15 @@ class TouchHandler(private val inputView: View, private val dispatcher: Dispatch
      ****************************************************************************************/
 
     fun onTouchEvent(event: MotionEvent): Boolean {
-        val handled = handleStylusEvent(event) || handleMouseEvent(event) || handleGestureEvent(event)
+        val handled = handleStylusEvent(event) || handleMouseEvent(event) || handleNativeTouchEvent(event) || handleGestureEvent(event)
         handleGestureStartStop(event)
         return handled
+    }
+
+    private fun handleNativeTouchEvent(event: MotionEvent): Boolean {
+        if (!dispatcher.isNativeTouchActive())
+            return false
+        return dispatcher.onNativeTouchEvent(event)
     }
 
     fun onGenericMotionEvent(event: MotionEvent): Boolean {

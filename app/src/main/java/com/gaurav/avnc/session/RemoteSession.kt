@@ -27,7 +27,8 @@ import kotlin.concurrent.thread
  */
 class RemoteSession(
         private val observer: Observer,
-        private val deviceScreenLongShort: Pair<Int, Int> = 1920 to 1080
+        private val deviceScreenLongShort: Pair<Int, Int> = 1920 to 1080,
+        private val defaultGestureStyle: String = "touchscreen"
 ) {
 
     interface Observer : VncClient.Observer, SshClient.Observer {
@@ -174,10 +175,12 @@ class RemoteSession(
 
     private fun configureClient(vncClient: VncClient, profile: ServerProfile) {
         val (privW, privH, privScale) = resolvePrivacyGeometry(profile)
+        val effectiveGesture = if (profile.gestureStyle == "auto") defaultGestureStyle else profile.gestureStyle
+        val enableTouch = (effectiveGesture == "native_touch")
         vncClient.configure(profile.securityType, true  /* Hardcoded to true */,
                             profile.imageQuality, profile.useRawEncoding,
                             profile.audioMode, profile.fPrivacyMode,
-                            privW, privH, privScale)
+                            privW, privH, privScale, enableTouch)
 
         if (profile.useRepeater)
             vncClient.setupRepeater(profile.idOnRepeater)

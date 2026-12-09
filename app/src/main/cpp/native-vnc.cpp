@@ -328,7 +328,8 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
                                                    jint securityType, jboolean use_local_cursor, jint image_quality,
                                                    jboolean use_raw_encoding, jint audio_mode,
                                                    jboolean privacy_mode, jint privacy_width,
-                                                   jint privacy_height, jint privacy_scale_pct) {
+                                                   jint privacy_height, jint privacy_scale_pct,
+                                                   jboolean enable_touch) {
     auto client = (rfbClient *) client_ptr;
 
     // 0 means all auth types
@@ -351,6 +352,8 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
         ex->privacyWidth = (privacy_width > 0 && privacy_width <= 65535) ? (uint16_t) privacy_width : 0;
         ex->privacyHeight = (privacy_height > 0 && privacy_height <= 65535) ? (uint16_t) privacy_height : 0;
         ex->privacyScalePct = (privacy_scale_pct >= 50 && privacy_scale_pct <= 300) ? (uint16_t) privacy_scale_pct : 100;
+        ex->enableTouch = (enable_touch == JNI_TRUE);
+        ex->touchNegotiated = false;
     }
     if (use_raw_encoding)
         client->appData.encodingsString = "raw";
@@ -387,7 +390,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeInit(JNIEnv *env, jobject /*thiz*/, jlo
 
     if (rfbClientConnect(client) && rfbClientInitialise(client)) {
         auto ex = getClientExtension(client);
-        if (!ex || !ex->useRawEncoding || ex->audioMode != 0 || ex->privacyMode) {
+        if (!ex || !ex->useRawEncoding || ex->audioMode != 0 || ex->privacyMode || ex->enableTouch) {
             sendOpenH264PreferredEncodings(client);
         }
         return JNI_TRUE;
@@ -458,6 +461,35 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeSendKeyEvent(JNIEnv * /*env*/, jobject 
         return JNI_TRUE;
     else
         return SendKeyEvent(client, key_sym, down);
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_gaurav_avnc_vnc_VncClient_nativeIsNativeTouchSupported(JNIEnv * /*env*/, jobject /*thiz*/,
+                                                                jlong client_ptr) {
+    auto client = (rfbClient *) client_ptr;
+    auto ex = client ? getClientExtension(client) : nullptr;
+    return (ex && ex->touchNegotiated) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_gaurav_avnc_vnc_VncClient_nativeSendTouchBatch(JNIEnv *env, jobject /*thiz*/,
+                                                        jlong client_ptr, jbyteArray data) {
+    auto client = (rfbClient *) client_ptr;
+    if (!client || !data) return JNI_FALSE;
+    auto ex = getClientExtension(client);
+    if (!ex || !ex->touchNegotiated) return JNI_FALSE;
+
+    jsize len = env->GetArrayLength(data);
+    if (len <= 0 || (len % 8) != 0) return JNI_FALSE;
+
+    jbyte *ptr = env->GetByteArrayElements(data, nullptr);
+    if (!ptr) return JNI_FALSE;
+
+    rfbBool ok = WriteToRFBServer(client, reinterpret_cast<const char *>(ptr), (unsigned int) len);
+    env->ReleaseByteArrayElements(data, ptr, JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C"

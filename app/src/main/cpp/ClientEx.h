@@ -49,6 +49,8 @@ struct ClientEx {
     uint16_t privacyWidth;
     uint16_t privacyHeight;
     uint16_t privacyScalePct;
+    bool enableTouch;
+    bool touchNegotiated;
 
     // Protects modification to framebuffer & cursor
     MUTEX(mutex);
@@ -94,6 +96,8 @@ ClientEx *assignClientExtension(rfbClient *client) {
         ex->privacyWidth = 0;
         ex->privacyHeight = 0;
         ex->privacyScalePct = 100;
+        ex->enableTouch = false;
+        ex->touchNegotiated = false;
         setClientExtension(client, ex);
     }
     return ex;

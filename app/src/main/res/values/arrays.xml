@@ -42,10 +42,12 @@
     <string-array name="gesture_style_entries">
         <item>@string/pref_gesture_style_touchscreen</item>
         <item>@string/pref_gesture_style_touchpad</item>
+        <item>@string/pref_gesture_style_native_touch</item>
     </string-array>
     <string-array name="gesture_style_values">
         <item>touchscreen</item>
         <item>touchpad</item>
+        <item>native_touch</item>
     </string-array>
 
     <string-array name="tap2_action_entries">
@@ -190,16 +192,19 @@
         <item>@string/pref_gesture_style_auto</item>
         <item>@string/pref_gesture_style_touchscreen</item>
         <item>@string/pref_gesture_style_touchpad</item>
+        <item>@string/pref_gesture_style_native_touch</item>
     </string-array>
     <string-array name="profile_editor_gesture_style_descriptions">
         <item>@string/pref_gesture_style_auto_summary</item>
         <item>@string/pref_gesture_style_touchscreen_summary</item>
         <item>@string/pref_gesture_style_touchpad_summary</item>
+        <item>@string/pref_gesture_style_native_touch_summary</item>
     </string-array>
     <string-array name="profile_editor_gesture_style_values">
         <item>auto</item>
         <item>touchscreen</item>
         <item>touchpad</item>
+        <item>native_touch</item>
     </string-array>
 
     <!--Values for security types-->
