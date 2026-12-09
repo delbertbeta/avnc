@@ -23,6 +23,7 @@
 #include "Utility.h"
 
 #define RFB_ENCODING_OPEN_H264        50
+#define RFB_ENCODING_OPEN_AV1         51
 #define OPEN_H264_MAX_CONTEXTS        64
 #define OPEN_H264_MAX_PAYLOAD_BYTES   (32 * 1024 * 1024)
 
@@ -37,6 +38,7 @@ struct H264Context {
     uint16_t y;
     uint16_t width;
     uint16_t height;
+    uint32_t encoding;
 
     AMediaCodec *codec;
 
@@ -202,10 +204,14 @@ static void h264UpdateOutputFormat(H264Context *ctx, AMediaFormat *fmt) {
 }
 
 static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
+                                      uint32_t encoding,
                                       const uint8_t *initialData, size_t initialLen) {
-    AMediaCodec *codec = AMediaCodec_createDecoderByType("video/avc");
+    bool isAv1 = (encoding == RFB_ENCODING_OPEN_AV1);
+    const char *mime = isAv1 ? "video/av01" : "video/avc";
+
+    AMediaCodec *codec = AMediaCodec_createDecoderByType(mime);
     if (!codec) {
-        log_error("OpenH264: AMediaCodec_createDecoderByType(video/avc) failed");
+        log_error("OpenVideo: AMediaCodec_createDecoderByType(%s) failed", mime);
         return nullptr;
     }
 
@@ -215,7 +221,7 @@ static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, ui
         return nullptr;
     }
 
-    AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, mime);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, width);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, height);
     AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_COLOR_FORMAT, AVNC_COLOR_YUV420_FLEXIBLE);
@@ -225,7 +231,7 @@ static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, ui
 
     const uint8_t *sps = nullptr, *pps = nullptr;
     size_t spsLen = 0, ppsLen = 0;
-    if (initialData && initialLen > 0) {
+    if (!isAv1 && initialData && initialLen > 0) {
         h264ExtractSpsPps(initialData, initialLen, &sps, &spsLen, &pps, &ppsLen);
         if (sps && spsLen > 0) {
             AMediaFormat_setBuffer(fmt, "csd-0", (void *) sps, spsLen);
@@ -238,14 +244,14 @@ static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, ui
     media_status_t st = AMediaCodec_configure(codec, fmt, nullptr, nullptr, 0);
     AMediaFormat_delete(fmt);
     if (st != AMEDIA_OK) {
-        log_error("OpenH264: AMediaCodec_configure failed (%d) for %ux%u", (int) st, width, height);
+        log_error("OpenVideo: AMediaCodec_configure(%s) failed (%d) for %ux%u", mime, (int) st, width, height);
         AMediaCodec_delete(codec);
         return nullptr;
     }
 
     st = AMediaCodec_start(codec);
     if (st != AMEDIA_OK) {
-        log_error("OpenH264: AMediaCodec_start failed (%d)", (int) st);
+        log_error("OpenVideo: AMediaCodec_start(%s) failed (%d)", mime, (int) st);
         AMediaCodec_delete(codec);
         return nullptr;
     }
@@ -261,6 +267,7 @@ static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, ui
     ctx->y = y;
     ctx->width = width;
     ctx->height = height;
+    ctx->encoding = encoding;
     ctx->codec = codec;
     ctx->fmtWidth = width;
     ctx->fmtHeight = height;
@@ -274,21 +281,23 @@ static H264Context *h264CreateContext(uint16_t x, uint16_t y, uint16_t width, ui
         AMediaFormat_delete(outFmt);
     }
 
-    log_info("OpenH264: Created AMediaCodec decoder for rect (%u,%u %ux%u) sps=%zu pps=%zu",
-             x, y, width, height, spsLen, ppsLen);
+    log_info("OpenVideo: Created AMediaCodec (%s) decoder for rect (%u,%u %ux%u) sps=%zu pps=%zu",
+             mime, x, y, width, height, spsLen, ppsLen);
     return ctx;
 }
 
 static H264Context *h264GetContext(H264State *state,
                                    uint16_t x, uint16_t y, uint16_t width, uint16_t height,
+                                   uint32_t encoding,
                                    bool forceReset,
                                    const uint8_t *initialData, size_t initialLen) {
     for (int i = 0; i < state->numContexts; ++i) {
         H264Context *c = state->contexts[i];
-        if (c && c->x == x && c->y == y && c->width == width && c->height == height) {
+        if (c && c->x == x && c->y == y && c->width == width && c->height == height &&
+            c->encoding == encoding) {
             if (forceReset) {
                 h264DestroyContext(c);
-                state->contexts[i] = h264CreateContext(x, y, width, height, initialData, initialLen);
+                state->contexts[i] = h264CreateContext(x, y, width, height, encoding, initialData, initialLen);
                 if (!state->contexts[i]) {
                     state->contexts[i] = state->contexts[--state->numContexts];
                     state->contexts[state->numContexts] = nullptr;
@@ -301,11 +310,11 @@ static H264Context *h264GetContext(H264State *state,
     }
 
     if (state->numContexts >= OPEN_H264_MAX_CONTEXTS) {
-        log_error("OpenH264: Max contexts (%d) reached, resetting all", OPEN_H264_MAX_CONTEXTS);
+        log_error("OpenVideo: Max contexts (%d) reached, resetting all", OPEN_H264_MAX_CONTEXTS);
         h264DestroyAllContexts(state);
     }
 
-    H264Context *c = h264CreateContext(x, y, width, height, initialData, initialLen);
+    H264Context *c = h264CreateContext(x, y, width, height, encoding, initialData, initialLen);
     if (!c) return nullptr;
     state->contexts[state->numContexts++] = c;
     return c;
@@ -502,7 +511,8 @@ static bool h264DrainOutput(rfbClient *client, H264Context *ctx, int64_t waitUs)
                 h264BlitYuvToBgra(client, ctx, outBuf + info.offset, (size_t) info.size);
                 if (!ctx->hasDecodedFrame) {
                     ctx->hasDecodedFrame = true;
-                    log_info("OpenH264: First decoded frame blitted (%ux%u @ %u,%u)",
+                    log_info("OpenVideo: First %s frame blitted (%ux%u @ %u,%u)",
+                             ctx->encoding == RFB_ENCODING_OPEN_AV1 ? "AV1" : "H.264",
                              ctx->width, ctx->height, ctx->x, ctx->y);
                 }
                 gotFrame = true;
@@ -571,7 +581,7 @@ static bool h264DecodePacket(rfbClient *client, H264Context *ctx, const uint8_t 
  * LibVNCClient extension callback for RFB Open H.264 (encoding 50).
  */
 static rfbBool handleOpenH264Encoding(rfbClient *client, rfbFramebufferUpdateRectHeader *rect) {
-    if (rect->encoding != RFB_ENCODING_OPEN_H264) {
+    if (rect->encoding != RFB_ENCODING_OPEN_H264 && rect->encoding != RFB_ENCODING_OPEN_AV1) {
         return FALSE;
     }
 
@@ -635,27 +645,42 @@ static rfbBool handleOpenH264Encoding(rfbClient *client, rfbFramebufferUpdateRec
 
     bool resetCtx = (flags & 0x01) != 0;
     H264Context *ctx = h264GetContext(state, rect->r.x, rect->r.y, rect->r.w, rect->r.h,
-                                      resetCtx, state->rxBuf, length);
+                                      rect->encoding, resetCtx, state->rxBuf, length);
     if (!ctx) {
-        log_error("OpenH264: Unable to initialize decoder for rect (%u,%u %ux%u)",
-                  rect->r.x, rect->r.y, rect->r.w, rect->r.h);
+        log_error("OpenVideo: Unable to initialize decoder (enc=%u) for rect (%u,%u %ux%u)",
+                  rect->encoding, rect->r.x, rect->r.y, rect->r.w, rect->r.h);
         /* Still return TRUE so we stay in sync on the RFB TCP stream */
         return TRUE;
     }
 
     if (!h264DecodePacket(client, ctx, state->rxBuf, length)) {
         /* Try recreating decoder once on transient codec error */
-        log_error("OpenH264: Decode failed, resetting context for next keyframe");
-        h264GetContext(state, rect->r.x, rect->r.y, rect->r.w, rect->r.h, true, state->rxBuf, length);
+        log_error("OpenVideo: Decode failed, resetting context for next keyframe");
+        h264GetContext(state, rect->r.x, rect->r.y, rect->r.w, rect->r.h,
+                       rect->encoding, true, state->rxBuf, length);
     }
 
     return TRUE;
 }
 
+static bool h264DeviceSupportsAv1() {
+    static int cached = 0;
+    if (cached == 0) {
+        AMediaCodec *probe = AMediaCodec_createDecoderByType("video/av01");
+        if (probe) {
+            AMediaCodec_delete(probe);
+            cached = 1;
+        } else {
+            cached = -1;
+        }
+        log_info("OpenVideo: Device AV1 decoder probe: %s", cached == 1 ? "available" : "unavailable");
+    }
+    return cached == 1;
+}
+
 /**
- * Send SetEncodings placing Open H.264 (50) FIRST so servers like neatvnc/wayvnc
- * prioritize hardware H.264 over Tight/ZRLE, while keeping all standard fallbacks
- * for servers that do not support Open H.264.
+ * Send SetEncodings placing Open AV1 (51) and Open H.264 (50) FIRST so neatvnc-av1/wayvnc
+ * prioritize hardware AV1 -> H.264 over Tight/ZRLE, while keeping all standard fallbacks.
  */
 static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     if (!client) return FALSE;
@@ -678,7 +703,11 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
         }
     };
 
-    /* 1. Prefer Open H.264 first */
+    /* 1. Prefer Open AV1 (51) if device has AV1 decoder, then Open H.264 (50) */
+    bool wantAv1 = h264DeviceSupportsAv1();
+    if (wantAv1) {
+        addEnc(RFB_ENCODING_OPEN_AV1);
+    }
     addEnc(RFB_ENCODING_OPEN_H264);
 
     /* 2. Standard fallback encodings (same order as libvncclient) */
@@ -730,11 +759,12 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     size_t msgLen = sz_rfbSetEncodingsMsg + (size_t) n * 4;
     se->nEncodings = rfbClientSwap16IfLE(n);
 
-    log_info("OpenH264: Sending SetEncodings with Open H.264 (50) prioritized (%u encodings)", n);
+    log_info("OpenVideo: Sending SetEncodings with %s prioritized (%u encodings)",
+             wantAv1 ? "Open AV1 (51) -> Open H.264 (50)" : "Open H.264 (50)", n);
     return WriteToRFBServer(client, buf.bytes, (unsigned int) msgLen);
 }
 
-static int openH264Encodings[] = { RFB_ENCODING_OPEN_H264, 0 };
+static int openH264Encodings[] = { RFB_ENCODING_OPEN_AV1, RFB_ENCODING_OPEN_H264, 0 };
 
 static rfbClientProtocolExtension openH264ProtocolExtension = {
     openH264Encodings,

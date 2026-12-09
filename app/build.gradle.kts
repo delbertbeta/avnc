@@ -61,7 +61,7 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".ci"
-            versionNameSuffix = " (H.264)"
+            versionNameSuffix = " (AV1+H.264)"
         }
     }
 
