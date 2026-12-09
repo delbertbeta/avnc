@@ -189,7 +189,8 @@ class Toolbar(private val activity: VncActivity) {
         val styleButtonMap = mapOf(
                 "auto" to R.id.gesture_style_auto,
                 "touchscreen" to R.id.gesture_style_touchscreen,
-                "touchpad" to R.id.gesture_style_touchpad
+                "touchpad" to R.id.gesture_style_touchpad,
+                "native_touch" to R.id.gesture_style_native_touch
         )
 
         binding.gestureStyleGroup.let { group ->

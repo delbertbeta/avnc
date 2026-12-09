@@ -414,6 +414,9 @@ class VncViewModel(app: Application) : BaseViewModel(app) {
         check(gestureStyle.isNotBlank())
         if (activeGestureStyle.value != gestureStyle)
             activeGestureStyle.value = gestureStyle
+
+        if (connected)
+            messenger?.setNativeTouchEnabled(gestureStyle == "native_touch")
     }
 
     fun setViewMode(newMode: Int) {

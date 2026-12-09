@@ -88,6 +88,10 @@ class Messenger(private val client: VncClient) {
         return execute { client.sendTouchBatch(bytes) }
     }
 
+    fun setNativeTouchEnabled(enabled: Boolean) {
+        execute { client.setNativeTouchEnabled(enabled) }
+    }
+
     fun insertButtonUpDelay() {
         execute { runCatching { Thread.sleep(200) } }
     }

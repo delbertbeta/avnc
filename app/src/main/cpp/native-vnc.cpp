@@ -465,6 +465,25 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeSendKeyEvent(JNIEnv * /*env*/, jobject 
 
 extern "C"
 JNIEXPORT jboolean JNICALL
+Java_com_gaurav_avnc_vnc_VncClient_nativeSetNativeTouchEnabled(JNIEnv * /*env*/, jobject /*thiz*/,
+                                                               jlong client_ptr, jboolean enabled) {
+    auto client = (rfbClient *) client_ptr;
+    if (!client) return JNI_FALSE;
+    auto ex = getClientExtension(client);
+    if (!ex) return JNI_FALSE;
+
+    bool want = (enabled == JNI_TRUE);
+    if (ex->enableTouch == want) return JNI_TRUE;
+
+    ex->enableTouch = want;
+    if (!want) {
+        ex->touchNegotiated = false;
+    }
+    return sendOpenH264PreferredEncodings(client) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativeIsNativeTouchSupported(JNIEnv * /*env*/, jobject /*thiz*/,
                                                                 jlong client_ptr) {
     auto client = (rfbClient *) client_ptr;

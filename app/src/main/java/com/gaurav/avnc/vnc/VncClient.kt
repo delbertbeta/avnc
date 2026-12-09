@@ -283,6 +283,10 @@ class VncClient(private val observer: Observer) {
     }
 
 
+    fun setNativeTouchEnabled(enabled: Boolean) = ifConnected {
+        nativeSetNativeTouchEnabled(nativePtr, enabled)
+    }
+
     fun isNativeTouchSupported(): Boolean {
         var supported = false
         ifConnected { supported = nativeIsNativeTouchSupported(nativePtr) }
@@ -361,6 +365,7 @@ class VncClient(private val observer: Observer) {
 
     private external fun nativeClientCreate(): Long
     private external fun nativeConfigure(clientPtr: Long, securityType: Int, useLocalCursor: Boolean, imageQuality: Int, useRawEncoding: Boolean, audioMode: Int, privacyMode: Boolean, privacyWidth: Int, privacyHeight: Int, privacyScalePct: Int, enableTouch: Boolean)
+    private external fun nativeSetNativeTouchEnabled(clientPtr: Long, enabled: Boolean): Boolean
     private external fun nativeIsNativeTouchSupported(clientPtr: Long): Boolean
     private external fun nativeSendTouchBatch(clientPtr: Long, bytes: ByteArray): Boolean
     private external fun nativeInit(clientPtr: Long, host: String, port: Int): Boolean
