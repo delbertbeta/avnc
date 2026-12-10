@@ -75,6 +75,7 @@ class Toolbar(private val activity: VncActivity) {
         binding.zoomLockBtn.setOnCheckedChangeListener { _, checked -> toggleZoomLock(checked); close() }
         binding.zoomSaveBtn.setOnClickListener { saveZoom(); close() }
         binding.virtualKeysBtn.setOnClickListener { activity.virtualKeys.show(true); close() }
+        binding.lockHostBtn.setOnClickListener { lockHostScreen(); close() }
 
         // Root view is transparent. Click on it should work just like a click in scrim area
         drawerView.setOnClickListener { close() }
@@ -147,6 +148,15 @@ class Toolbar(private val activity: VncActivity) {
     private fun saveZoom() {
         viewModel.saveZoom()
         toast(R.string.msg_zoom_saved)
+    }
+
+    private fun lockHostScreen() {
+        if (viewModel.client?.isHostLockSupported() == true) {
+            viewModel.messenger?.lockHostScreen()
+            toast(R.string.msg_host_locked)
+        } else {
+            toast(R.string.msg_host_lock_not_supported)
+        }
     }
 
     private fun setupViewModeSelection() {

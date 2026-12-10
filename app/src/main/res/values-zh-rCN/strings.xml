@@ -252,4 +252,7 @@
     <string name="pref_gesture_style_native_touch">原生触屏</string>
     <string name="pref_gesture_style_native_touch_summary">向受控端发送原生多点触控事件</string>
     <string name="title_auto_ime">自动弹出键盘</string>
+    <string name="desc_lock_host_btn">锁定受控端</string>
+    <string name="msg_host_locked">已锁定受控端</string>
+    <string name="msg_host_lock_not_supported">当前服务器不支持远程锁屏</string>
 </resources>

@@ -115,4 +115,8 @@ class Messenger(private val client: VncClient) {
     fun setFrameBufferUpdatesPaused(pause: Boolean) {
         execute { client.setFrameBufferUpdatesPaused(pause) }
     }
+
+    fun lockHostScreen() {
+        execute { client.lockHostScreen() }
+    }
 }

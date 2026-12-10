@@ -285,4 +285,7 @@
     <string name="pref_gesture_style_native_touch">Native touchscreen</string>
     <string name="pref_gesture_style_native_touch_summary">Send native multi-touch events to remote host</string>
     <string name="title_auto_ime">Auto open keyboard</string>
+    <string name="desc_lock_host_btn">Lock remote screen</string>
+    <string name="msg_host_locked">Remote screen locked</string>
+    <string name="msg_host_lock_not_supported">Remote lock is not supported by this server</string>
 </resources>

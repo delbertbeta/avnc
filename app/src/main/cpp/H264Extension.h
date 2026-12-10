@@ -24,18 +24,58 @@
 
 #define RFB_ENCODING_OPEN_H264            50
 #define RFB_ENCODING_OPEN_AV1             51
+#define RFB_ENCODING_FENCE                (-312)
+#define RFB_ENCODING_CONTINUOUS_UPDATES   (-313)
 #define RFB_ENCODING_OPEN_OPUS            (-351)
 #define RFB_ENCODING_WAYVNC_PRIVACY       (-352)
 #define RFB_ENCODING_OPEN_OPUS_MUTE_HOST  (-353)
 #define RFB_ENCODING_OPEN_TOUCH           (-354)
 #define RFB_ENCODING_OPEN_AUTO_IME        (-355)
+#define RFB_MSG_CONTINUOUS_UPDATES        150
 #define RFB_SERVER_MSG_OPEN_OPUS          180
 #define RFB_CLIENT_MSG_OPEN_TOUCH         181
+#define RFB_MSG_FENCE                     248
+#define RFB_FENCE_REQUEST                 0x80000000u
+#define RFB_FENCE_MAX_PAYLOAD             64
 #define OPEN_OPUS_MAX_PACKET_BYTES        4096
 #define OPEN_H264_MAX_CONTEXTS            64
 #define OPEN_H264_MAX_PAYLOAD_BYTES       (32 * 1024 * 1024)
 
 static void avncOnImeFocusChanged(rfbClient *client, bool focused);
+
+static rfbBool avncWriteToServer(rfbClient *client, const void *buf, unsigned int len) {
+    if (!client || !buf || len == 0) return FALSE;
+    auto ex = getClientExtension(client);
+    if (ex) LOCK(ex->sendMutex);
+    rfbBool ok = WriteToRFBServer(client, reinterpret_cast<const char *>(buf), len);
+    if (ex) UNLOCK(ex->sendMutex);
+    return ok;
+}
+
+static rfbBool sendEnableContinuousUpdates(rfbClient *client, bool enable) {
+    if (!client) return FALSE;
+    auto ex = getClientExtension(client);
+    uint16_t w = (enable && client->width > 0) ? (uint16_t) client->width : 0;
+    uint16_t h = (enable && client->height > 0) ? (uint16_t) client->height : 0;
+    uint8_t msg[10];
+    msg[0] = RFB_MSG_CONTINUOUS_UPDATES;
+    msg[1] = enable ? 1 : 0;
+    msg[2] = 0;
+    msg[3] = 0;
+    msg[4] = 0;
+    msg[5] = 0;
+    msg[6] = (uint8_t) ((w >> 8) & 0xFF);
+    msg[7] = (uint8_t) (w & 0xFF);
+    msg[8] = (uint8_t) ((h >> 8) & 0xFF);
+    msg[9] = (uint8_t) (h & 0xFF);
+
+    rfbBool ok = avncWriteToServer(client, msg, sizeof(msg));
+    if (ok && ex) {
+        ex->continuousUpdatesEnabled = enable;
+        client->pauseFramebufferUpdates = (enable || ex->updatesPaused) ? TRUE : FALSE;
+    }
+    return ok;
+}
 
 #include "AudioExtension.h"
 
@@ -774,6 +814,8 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     addEnc(rfbEncodingServerIdentity);
     addEnc(rfbEncodingXvp);
     addEnc(rfbEncodingQemuExtendedKeyEvent);
+    addEnc(RFB_ENCODING_CONTINUOUS_UPDATES);
+    addEnc(RFB_ENCODING_FENCE);
     if (client->GotXCutTextUTF8) {
         addEnc(rfbEncodingExtendedClipboard);
     }
@@ -806,18 +848,79 @@ static rfbBool sendOpenH264PreferredEncodings(rfbClient *client) {
     size_t msgLen = sz_rfbSetEncodingsMsg + (size_t) n * 4;
     se->nEncodings = rfbClientSwap16IfLE(n);
 
-    log_info("OpenVideo: Sending SetEncodings (%s, audioMode=%d, privacy=%d [%ux%u@%u%%], touch=%d, autoIme=%d, %u encodings)",
+    log_info("OpenVideo: Sending SetEncodings (%s, audioMode=%d, privacy=%d [%ux%u@%u%%], touch=%d, autoIme=%d, continuousUpdates=1, %u encodings)",
              useRaw ? "Raw" : (wantAv1 ? "Open AV1 (51) -> Open H.264 (50)" : "Open H.264 (50)"),
              audioMode, wantPrivacy ? 1 : 0,
              (unsigned) (ex ? ex->privacyWidth : 0),
              (unsigned) (ex ? ex->privacyHeight : 0),
              (unsigned) (ex ? ex->privacyScalePct : 100),
              wantTouch ? 1 : 0, wantAutoIme ? 1 : 0, n);
-    return WriteToRFBServer(client, buf.bytes, (unsigned int) msgLen);
+    return avncWriteToServer(client, buf.bytes, (unsigned int) msgLen);
 }
 
 static rfbBool handleOpenAudioMessage(rfbClient *client, rfbServerToClientMsg *message) {
-    if (!client || !message || message->type != RFB_SERVER_MSG_OPEN_OPUS) {
+    if (!client || !message) {
+        return FALSE;
+    }
+
+    if (message->type == RFB_MSG_CONTINUOUS_UPDATES) {
+        auto ex = getClientExtension(client);
+        if (ex) {
+            ex->continuousUpdatesSupported = true;
+            ex->continuousUpdatesEnabled = false;
+            if (!ex->updatesPaused && client->width > 0 && client->height > 0) {
+                if (sendEnableContinuousUpdates(client, true)) {
+                    log_info("ContinuousUpdates: Enabled pipelined streaming (%dx%d)",
+                             client->width, client->height);
+                }
+            } else {
+                client->pauseFramebufferUpdates = ex->updatesPaused ? TRUE : FALSE;
+            }
+        }
+        return TRUE;
+    }
+
+    if (message->type == RFB_MSG_FENCE) {
+        uint8_t hdr[8];
+        if (!ReadFromRFBServer(client, (char *) hdr, sizeof(hdr))) {
+            return FALSE;
+        }
+        uint32_t flags = ((uint32_t) hdr[3] << 24) |
+                         ((uint32_t) hdr[4] << 16) |
+                         ((uint32_t) hdr[5] << 8) |
+                         (uint32_t) hdr[6];
+        uint8_t len = hdr[7];
+        if (len > RFB_FENCE_MAX_PAYLOAD) {
+            log_error("Fence: Rejecting oversized payload (%u bytes)", (unsigned) len);
+            return FALSE;
+        }
+        uint8_t payload[RFB_FENCE_MAX_PAYLOAD];
+        if (len > 0 && !ReadFromRFBServer(client, (char *) payload, len)) {
+            return FALSE;
+        }
+        if (flags & RFB_FENCE_REQUEST) {
+            uint32_t respFlags = flags & 0x00000007u;
+            uint8_t resp[9 + RFB_FENCE_MAX_PAYLOAD];
+            resp[0] = RFB_MSG_FENCE;
+            resp[1] = 0;
+            resp[2] = 0;
+            resp[3] = 0;
+            resp[4] = (uint8_t) ((respFlags >> 24) & 0xFF);
+            resp[5] = (uint8_t) ((respFlags >> 16) & 0xFF);
+            resp[6] = (uint8_t) ((respFlags >> 8) & 0xFF);
+            resp[7] = (uint8_t) (respFlags & 0xFF);
+            resp[8] = len;
+            if (len > 0) {
+                memcpy(resp + 9, payload, len);
+            }
+            if (!avncWriteToServer(client, resp, 9u + (unsigned int) len)) {
+                return FALSE;
+            }
+        }
+        return TRUE;
+    }
+
+    if (message->type != RFB_SERVER_MSG_OPEN_OPUS) {
         return FALSE;
     }
 
@@ -844,6 +947,12 @@ static rfbBool handleOpenAudioMessage(rfbClient *client, rfbServerToClientMsg *m
             avncOnImeFocusChanged(client, true);
         } else if (flags == 0x05) {
             avncOnImeFocusChanged(client, false);
+        } else if (flags == 0x06) {
+            auto ex = getClientExtension(client);
+            if (ex) {
+                ex->hostControlNegotiated = true;
+                log_info("HostControl: Server confirmed remote lock support");
+            }
         }
         return TRUE;
     }

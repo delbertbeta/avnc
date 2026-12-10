@@ -272,6 +272,10 @@ static rfbBool onMallocFrameBuffer(rfbClient *client) {
     auto mid = env->GetMethodID(cls, "cbFramebufferSizeChanged", "(II)V");
     env->CallVoidMethod(obj, mid, width, height);
 
+    if (ex->continuousUpdatesSupported && !ex->updatesPaused && width > 0 && height > 0) {
+        sendEnableContinuousUpdates(client, true);
+    }
+
     return TRUE;
 }
 
@@ -365,6 +369,10 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeConfigure(JNIEnv * /*env*/, jobject /*t
         ex->enableTouch = (enable_touch == JNI_TRUE);
         ex->touchNegotiated = false;
         ex->enableAutoIme = (enable_auto_ime == JNI_TRUE);
+        ex->continuousUpdatesSupported = false;
+        ex->continuousUpdatesEnabled = false;
+        ex->updatesPaused = false;
+        ex->hostControlNegotiated = false;
     }
     if (use_raw_encoding)
         client->appData.encodingsString = "raw";
@@ -400,10 +408,7 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeInit(JNIEnv *env, jobject /*thiz*/, jlo
     client->serverPort = port < 100 ? port + 5900 : port;
 
     if (rfbClientConnect(client) && rfbClientInitialise(client)) {
-        auto ex = getClientExtension(client);
-        if (!ex || !ex->useRawEncoding || ex->audioMode != 0 || ex->privacyMode || ex->enableTouch || ex->enableAutoIme) {
-            sendOpenH264PreferredEncodings(client);
-        }
+        sendOpenH264PreferredEncodings(client);
         return JNI_TRUE;
     }
 
@@ -468,10 +473,15 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeSendKeyEvent(JNIEnv * /*env*/, jobject 
         if (key_sym == 0xffea  /* Right alt */) key_sym = 0xffe8  /* Right meta */;
     }
 
+    auto ex = getClientExtension(client);
+    if (ex) LOCK(ex->sendMutex);
+    rfbBool ok;
     if (xt_code > 0 && SendExtendedKeyEvent(client, key_sym, xt_code, down))
-        return JNI_TRUE;
+        ok = TRUE;
     else
-        return SendKeyEvent(client, key_sym, down);
+        ok = SendKeyEvent(client, key_sym, down);
+    if (ex) UNLOCK(ex->sendMutex);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C"
@@ -517,16 +527,42 @@ Java_com_gaurav_avnc_vnc_VncClient_nativeSendTouchBatch(JNIEnv *env, jobject /*t
     jbyte *ptr = env->GetByteArrayElements(data, nullptr);
     if (!ptr) return JNI_FALSE;
 
-    rfbBool ok = WriteToRFBServer(client, reinterpret_cast<const char *>(ptr), (unsigned int) len);
+    rfbBool ok = avncWriteToServer(client, ptr, (unsigned int) len);
     env->ReleaseByteArrayElements(data, ptr, JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C"
 JNIEXPORT jboolean JNICALL
+Java_com_gaurav_avnc_vnc_VncClient_nativeIsHostLockSupported(JNIEnv * /*env*/, jobject /*thiz*/,
+                                                             jlong client_ptr) {
+    auto client = (rfbClient *) client_ptr;
+    auto ex = client ? getClientExtension(client) : nullptr;
+    return (ex && ex->hostControlNegotiated) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_gaurav_avnc_vnc_VncClient_nativeLockHostScreen(JNIEnv * /*env*/, jobject /*thiz*/,
+                                                        jlong client_ptr) {
+    auto client = (rfbClient *) client_ptr;
+    auto ex = client ? getClientExtension(client) : nullptr;
+    if (!client || !ex || !ex->hostControlNegotiated) return JNI_FALSE;
+
+    const uint8_t pkt[8] = { RFB_CLIENT_MSG_OPEN_TOUCH, 5, 0, 0, 0, 0, 0, 0 };
+    return avncWriteToServer(client, pkt, sizeof(pkt)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativeSendPointerEvent(JNIEnv * /*env*/, jobject /*thiz*/, jlong client_ptr,
                                                           jint x, jint y, jint mask) {
-    return (jboolean) SendPointerEvent((rfbClient *) client_ptr, x, y, mask);
+    auto client = (rfbClient *) client_ptr;
+    auto ex = getClientExtension(client);
+    if (ex) LOCK(ex->sendMutex);
+    rfbBool ok = SendPointerEvent(client, x, y, mask);
+    if (ex) UNLOCK(ex->sendMutex);
+    return (jboolean) ok;
 }
 
 extern "C"
@@ -534,13 +570,16 @@ JNIEXPORT jboolean JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativeSendCutText(JNIEnv *env, jobject /*thiz*/, jlong client_ptr, jbyteArray bytes,
                                                      jboolean is_utf8) {
     auto client = (rfbClient *) client_ptr;
+    auto ex = getClientExtension(client);
     auto textBuffer = env->GetByteArrayElements(bytes, nullptr);
     auto textLen = env->GetArrayLength(bytes);
     auto textChars = reinterpret_cast<char *>(textBuffer);
 
+    if (ex) LOCK(ex->sendMutex);
     rfbBool result = is_utf8
                      ? SendClientCutTextUTF8(client, textChars, textLen)
                      : SendClientCutText(client, textChars, textLen);
+    if (ex) UNLOCK(ex->sendMutex);
 
     env->ReleaseByteArrayElements(bytes, textBuffer, JNI_ABORT);
     return (jboolean) result;
@@ -556,21 +595,43 @@ extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativeSetDesktopSize(JNIEnv * /*env*/, jobject /*thiz*/, jlong client_ptr,
                                                         jint width, jint height) {
-    return (jboolean) SendExtDesktopSize((rfbClient *) client_ptr, width, height);
+    auto client = (rfbClient *) client_ptr;
+    auto ex = getClientExtension(client);
+    if (ex) LOCK(ex->sendMutex);
+    rfbBool ok = SendExtDesktopSize(client, width, height);
+    if (ex) UNLOCK(ex->sendMutex);
+    return (jboolean) ok;
 }
 
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativeRefreshFrameBuffer(JNIEnv * /*env*/, jobject /*thiz*/, jlong clientPtr) {
     auto client = (rfbClient *) clientPtr;
-    return (jboolean) SendFramebufferUpdateRequest(client, 0, 0, client->width, client->height, TRUE);
+    auto ex = getClientExtension(client);
+    if (ex && ex->continuousUpdatesSupported && !ex->updatesPaused) {
+        return (jboolean) sendEnableContinuousUpdates(client, true);
+    }
+    if (ex) LOCK(ex->sendMutex);
+    rfbBool ok = SendFramebufferUpdateRequest(client, 0, 0, client->width, client->height, TRUE);
+    if (ex) UNLOCK(ex->sendMutex);
+    return (jboolean) ok;
 }
 
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_gaurav_avnc_vnc_VncClient_nativePauseFramebufferUpdates(JNIEnv * /*env*/, jobject /*thiz*/, jlong client_ptr,
                                                                  jboolean pause) {
-    ((rfbClient *) client_ptr)->pauseFramebufferUpdates = pause;
+    auto client = (rfbClient *) client_ptr;
+    auto ex = client ? getClientExtension(client) : nullptr;
+    bool paused = (pause == JNI_TRUE);
+    if (ex) {
+        ex->updatesPaused = paused;
+        if (ex->continuousUpdatesSupported) {
+            sendEnableContinuousUpdates(client, !paused);
+            return;
+        }
+    }
+    client->pauseFramebufferUpdates = paused ? TRUE : FALSE;
 }
 
 extern "C"

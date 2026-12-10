@@ -53,8 +53,17 @@ struct ClientEx {
     bool touchNegotiated;
     bool enableAutoIme;
 
+    // Pipelined streaming (ContinuousUpdates -313 + Fence -312) & HostControl
+    bool continuousUpdatesSupported;
+    bool continuousUpdatesEnabled;
+    bool updatesPaused;
+    bool hostControlNegotiated;
+
     // Protects modification to framebuffer & cursor
     MUTEX(mutex);
+
+    // Serializes socket/TLS writes between sender and receiver threads
+    MUTEX(sendMutex);
 };
 
 const int ClientExTag = 1;
@@ -88,6 +97,7 @@ ClientEx *assignClientExtension(rfbClient *client) {
     auto ex = (ClientEx *) malloc(sizeof(ClientEx));
     if (ex) {
         INIT_MUTEX(ex->mutex);
+        INIT_MUTEX(ex->sendMutex);
         ex->cursor = nullptr;
         ex->h264 = nullptr;
         ex->audio = nullptr;
@@ -100,6 +110,10 @@ ClientEx *assignClientExtension(rfbClient *client) {
         ex->enableTouch = false;
         ex->touchNegotiated = false;
         ex->enableAutoIme = false;
+        ex->continuousUpdatesSupported = false;
+        ex->continuousUpdatesEnabled = false;
+        ex->updatesPaused = false;
+        ex->hostControlNegotiated = false;
         setClientExtension(client, ex);
     }
     return ex;
@@ -111,6 +125,7 @@ ClientEx *assignClientExtension(rfbClient *client) {
 void freeClientExtension(rfbClient *client) {
     auto ex = getClientExtension(client);
     if (ex) {
+        TINI_MUTEX(ex->sendMutex);
         TINI_MUTEX(ex->mutex);
         freeCursor(ex->cursor);
         free(ex);

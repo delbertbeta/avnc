@@ -298,6 +298,16 @@ class VncClient(private val observer: Observer) {
         nativeSendTouchBatch(nativePtr, bytes)
     }
 
+    fun isHostLockSupported(): Boolean {
+        var supported = false
+        ifConnected { supported = nativeIsHostLockSupported(nativePtr) }
+        return supported
+    }
+
+    fun lockHostScreen() = ifConnected {
+        nativeLockHostScreen(nativePtr)
+    }
+
     /**
      * Puts framebuffer contents in currently active OpenGL texture.
      * Must be called from an OpenGL ES context (i.e. from renderer thread).
@@ -369,6 +379,8 @@ class VncClient(private val observer: Observer) {
     private external fun nativeSetNativeTouchEnabled(clientPtr: Long, enabled: Boolean): Boolean
     private external fun nativeIsNativeTouchSupported(clientPtr: Long): Boolean
     private external fun nativeSendTouchBatch(clientPtr: Long, bytes: ByteArray): Boolean
+    private external fun nativeIsHostLockSupported(clientPtr: Long): Boolean
+    private external fun nativeLockHostScreen(clientPtr: Long): Boolean
     private external fun nativeInit(clientPtr: Long, host: String, port: Int): Boolean
     private external fun nativeSetDest(clientPtr: Long, host: String, port: Int)
     private external fun nativeProcessServerMessage(clientPtr: Long): Boolean
